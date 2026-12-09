@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { StorageService } from '../../core/services/storage.service';
+import { MarketplaceMonitoring } from '../../core/services/marketplace-monitoring';
 
 @Component({
   selector: 'app-cookie-banner',
@@ -8,6 +9,7 @@ import { StorageService } from '../../core/services/storage.service';
 })
 export class CookieBanner {
   private storage = inject(StorageService);
+  private monitoring = inject(MarketplaceMonitoring);
   visible = signal(this.storage.getCookie('artspace_consent') === '');
   readonly error = signal('');
 
@@ -18,5 +20,6 @@ export class CookieBanner {
       return;
     }
     this.visible.set(false);
+    if (value === 'accepted') void this.monitoring.initialize();
   }
 }

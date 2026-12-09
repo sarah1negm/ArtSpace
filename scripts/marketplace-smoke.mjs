@@ -1,14 +1,36 @@
-// Local opt-in smoke test. Uses an isolated Chrome profile and creates one demo sale.
+// Local opt-in smoke test. Uses an isolated Chrome profile and removes its own fixtures.
 // No npm dependency; Node 22+ provides fetch and WebSocket.
 import { spawn } from 'node:child_process';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 const base = process.env.MARKETPLACE_URL || 'http://127.0.0.1:4200';
 assert(['127.0.0.1', 'localhost'].includes(new URL(base).hostname), 'Smoke test is restricted to localhost.');
 const output = path.resolve('backend/storage/app/private/local-setup/smoke-' + Date.now());
 await mkdir(output, { recursive: true });
+const cleanupScript = path.resolve('backend/tests/Support/cleanup-marketplace-smoke.php');
+const cleanup = manifest => new Promise((resolve, reject) => {
+  const child = spawn(process.env.PHP_BIN || 'php', [cleanupScript], {
+    cwd: path.resolve('backend'), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.resume(); // Backend logs contain detailed errors; never print configuration/secrets.
+  child.stdin.on('error', () => reject(new Error('Could not send the cleanup manifest to PHP.')));
+  child.on('error', () => reject(new Error('Cannot run smoke cleanup. Set PHP_BIN to your PHP executable.')));
+  child.on('close', code => {
+    if (code !== 0) return reject(new Error('Smoke cleanup failed safely. Inspect the backend log and retain ' + output + '/fixture-manifest.json.'));
+    try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Invalid cleanup-helper response; inspect the local backend log.')); }
+  });
+  child.stdin.end(JSON.stringify(manifest));
+});
+// Fail before creating any fixture if CLI/backend cleanup prerequisites are unavailable.
+const preflight = await cleanup({ check: true });
+const manifest = { database: preflight.database, base, artworks: [], cleaned: false };
+const manifestFile = path.join(output, 'fixture-manifest.json');
+await writeFile(manifestFile, JSON.stringify(manifest, null, 2));
 let password = process.env.ARTSPACE_DEMO_PASSWORD;
 if (!password) password = JSON.parse(await readFile('backend/storage/app/private/local-setup/credentials.json', 'utf8')).demoPassword;
 const chrome = process.env.CHROME_BIN || path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe');
@@ -16,6 +38,8 @@ const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '-
   '--no-default-browser-check', '--user-data-dir=' + output, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let socket;
+let signOut;
+let failure;
 try {
   let port;
   for (let i = 0; i < 100; i++) {
@@ -72,6 +96,7 @@ try {
     const result = await api('/api/auth/session', 'POST', { identifier: username, password });
     assert.equal(result.status, 200, 'Demo login failed.');
   };
+  signOut = () => api('/api/auth/session', 'DELETE');
   const screenshot = async name => {
     await mkdir('__screenshots__/marketplace', { recursive: true });
     const image = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -81,13 +106,22 @@ try {
   await command('Page.enable');
   await navigate('/gallery');
   await wait('document.querySelectorAll(".artwork-card").length > 0');
+  assert.deepEqual((await api('/api/artworks')).data.map(artwork => artwork.id).sort(), preflight.catalogueIds,
+    'CLI/backend catalogue mismatch. Use the server configured by this checkout before creating smoke fixtures.');
   await evaluate('Array.from(document.querySelectorAll("app-cookie-banner button")).find(button => button.textContent.includes("Decline"))?.click()');
   await signIn('portal-demo-one');
-  const title = 'Marketplace smoke ' + Date.now();
+  const title = 'Marketplace smoke ' + Date.now() + '-' + randomUUID();
+  // Record the exact title BEFORE the request, so even a lost create response is recoverable.
+  manifest.artworks.push({ title });
+  await writeFile(manifestFile, JSON.stringify(manifest, null, 2));
   const created = await api('/api/student/artworks', 'POST', { title, description: 'Local end-to-end test listing.',
     category: 'Print', price: 123.45, imageUrl: base + '/artworks/ocean-waves.svg' });
   assert.equal(created.status, 201);
   const id = created.data.id;
+  manifest.artworks[0].id = id;
+  manifest.requireFixtureExists = true;
+  await writeFile(manifestFile, JSON.stringify(manifest, null, 2));
+  if (process.env.MARKETPLACE_SMOKE_FAIL_AFTER_CREATE === '1') throw new Error('Intentional smoke failure to verify fixture cleanup.');
   const timings = {};
   await api('/api/auth/session', 'DELETE');
   await signIn('portal-demo-two');
@@ -139,7 +173,22 @@ try {
   console.log('Screenshots: __screenshots__/marketplace; uncaught browser exceptions: 0.');
   await writeFile('__screenshots__/marketplace/timings.json', JSON.stringify(timings, null, 2));
   console.log('Observed localhost resource timings (ms): ' + JSON.stringify(timings));
+} catch (error) {
+  failure = error;
+  throw error;
 } finally {
+  // End only this test's isolated browser session, not the user's normal browser session.
+  try { if (signOut) await Promise.race([signOut(), sleep(3000)]); } catch { /* CLI cleanup still runs. */ }
   socket?.close();
   browser.kill();
+  try {
+    const removed = await cleanup(manifest);
+    manifest.cleaned = true;
+    manifest.cleanup = removed;
+    await writeFile(manifestFile, JSON.stringify(manifest, null, 2));
+    console.log('Fixture cleanup: ' + JSON.stringify(removed));
+  } catch (error) {
+    if (failure) throw new AggregateError([failure, error], 'Smoke test and cleanup failed; retain ' + manifestFile);
+    throw error;
+  }
 }

@@ -2,7 +2,8 @@
 
 ## Branch and scope
 
-Branch: `person-2/milestone-2-marketplace`, based on master `7768e7e`.
+Branch: `person-2/milestone-2-completion`, based on master `7768e7e` and preserving the existing
+`person-2/milestone-2-marketplace` work.
 Existing authentication, Student Portal, Accounting calculations, Home assets and storage-recovery
 code were preserved. Git history records publication status; merging into master requires team-leader review.
 The only Student API change instruments the shared catalogue request timing.
@@ -47,7 +48,7 @@ Use HTTPS, APP_DEBUG=false and secure session cookies in production. These local
 ## Portable fresh-clone setup
 
 Once the approved feature branch is published, clone the repository and select
-`person-2/milestone-2-marketplace`. Do not assume these changes are already merged into master.
+`person-2/milestone-2-completion`. Do not assume these changes are already merged into master.
 Use Node 24.x (tested 24.16.0), npm 11.x, PHP 8.4 with the extensions above, Composer 2 and MySQL 8.4.
 
 1. In the repository root run `npm ci` (installs the exact lockfile).
@@ -131,6 +132,36 @@ student's artwork; Student/Accounting authorization is unchanged. Guest carts ar
 - Session expiry/logout clears the server cart by design. Legacy browser carts are neither imported nor
   deleted. Unit-test/browser-demo mode retains the existing localStorage behavior and quantity controls.
 - Authentication changes reload cart state; late responses from a previous identity are ignored.
+
+## Person 4 Accounting integration contract
+
+Marketplace remains the owner of sale creation. Checkout writes one row per
+unique artwork to `artwork_sales` inside its existing transaction and never
+marks a seller as paid. Person 4's Accounting API should consume this contract
+instead of importing `SELLER_SALES` or creating a second sale table:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Sale row ID |
+| `user_id` | Seller's user ID, not the buyer |
+| `artwork_id` | Unique artwork UUID; nullable only for legacy/demo snapshots |
+| `artwork_title` | Immutable title snapshot |
+| `price_minor` | Authoritative gross price in integer piasters |
+| `sold_on` | Server-set sale date |
+| `paid_on` | `null` means Pending; a date means Paid |
+
+The recommended read endpoint is an accountant/admin-authorized
+`GET /api/accounting/sales`, with optional month/status filters. It should
+return `commission_minor` and `earnings_minor` derived from the server's
+15-percent integer-piaster rule. A payout mutation, if needed, should be an
+idempotent accountant/admin-authorized operation on the existing sale row that
+sets `paid_on`; it must not create another sale or accept client-supplied
+prices. Aggregate Gallery income by summing each sale's rounded commission,
+not by rounding a monthly gross total once.
+
+The Marketplace side requires no schema change for this handoff. Keep the
+shared MySQL connection/session configuration and protect every new Accounting
+route with server-side role authorization.
 - UUID retry keys use getRandomValues, including HTTP LAN origins where randomUUID is unavailable.
 
 ## Verification evidence
@@ -139,8 +170,8 @@ Baseline: Angular **232 tests passed**; Laravel **10 tests / 94 assertions passe
 
 Current verification:
 
-- Angular Jasmine/Karma: **254 passed, 0 failed**, ChromeHeadless.
-- Laravel default SQLite suite: **23 passed, 0 failed, 186 assertions**.
+- Angular Jasmine/Karma: **256 passed, 0 failed**, ChromeHeadless.
+- Laravel default SQLite suite after smoke-cleanup regression coverage: **34 passed, 0 failed, 235 assertions**.
 - Opt-in real MySQL suite: **3 passed, 0 failed, 31 assertions**. Two independent PHP processes
   reach a barrier, then invoke checkout against the same listing: one HTTP-equivalent 200, one 409,
   exactly one sale at the authoritative price. Other tests verify atomic sale/session SQL rollback and
@@ -175,9 +206,28 @@ DB_CONNECTION=mysql and DB_HOST/PORT/DATABASE/USERNAME/PASSWORD in the process e
 It runs migrate:fresh **only** after verifying the opted-in test connection/name; never point it at real data.
 The generated local test database already exists; credentials must remain private environment variables.
 
-The optional smoke command `node scripts/marketplace-smoke.mjs` requires running local servers and seeded
-demo users. It creates one listing and one simulated sale per successful run in the local demo database.
-It uses an isolated headless Chrome profile and does not change your normal browser session.
+The optional smoke command `node scripts/marketplace-smoke.mjs` requires running local servers, seeded
+demo users and the corresponding checkout's configured Laravel database. It temporarily creates one
+listing/simulated sale, then removes its own records in `finally`, including after assertion failures.
+Set PHP_BIN if `php` is not on PATH. Preflight compares the CLI/server catalogue before creating anything.
+The test uses an isolated headless Chrome profile, signs out that session, and leaves normal browsers alone.
+The test-only CLI helper (`backend/tests/Support/cleanup-marketplace-smoke.php`) requires an explicit manifest,
+local/testing mode and a local database. It verifies exact UUID/title, owner, timestamp, description, category,
+price and image URL. It refuses edited records, paid sales or receipts mixed with legitimate sales. A backup
+is written under ignored private storage before deletion. No account, invoice, payment or shared image file
+is deleted; session pruning preserves unrelated data and authentication metadata.
+Abrupt process termination cannot run JavaScript `finally`. Each run saves an exact fixture manifest before
+the create request, updated with its UUID after success. If interrupted or cleanup fails, inspect its manifest
+and the local backend log, then retry from the SAME backend/database configuration:
+
+```powershell
+Get-Content 'backend/storage/app/private/local-setup/smoke-<timestamp>/fixture-manifest.json' -Raw |
+  php backend/tests/Support/cleanup-marketplace-smoke.php
+```
+
+`MARKETPLACE_SMOKE_FAIL_AFTER_CREATE=1` deliberately fails after creation to exercise cleanup (exit 1 is
+expected); this was verified to remove its fixture without changing the legitimate data. Normal successful
+checkout cleanup was also verified. Recovery backups/manifests contain local data: never commit them.
 Screenshots/timings are ignored under `__screenshots__/marketplace`; they are not repository deliverables.
 
 ## Manual demo
@@ -201,7 +251,9 @@ Screenshots/timings are ignored under `__screenshots__/marketplace`; they are no
 ## LogRocket setup, privacy and report case study
 
 SDK is pinned at logrocket 12.4.0, loaded dynamically **only** with a public project ID and accepted cookie
-consent. Default ID is empty: no SDK download/telemetry occurs. No user identification call is made.
+consent. The default environment ID is empty: no SDK download/telemetry occurs. Authenticated sessions are
+identified only by an opaque account ID and role; no user identification call includes names, email,
+passwords, card values, cookies or session tokens.
 DOM, inputs, images, network data, console messages, automatic exception capture and IP capture are
 disabled. URL sanitization removes private routes, IDs, query strings and fragments; only coarse Gallery/
 Cart paths survive. Consent is rechecked before initialization and sending. This intentionally prioritizes
@@ -210,9 +262,10 @@ privacy over detailed session replay. Do not enable replay/body capture casually
 Manual account access required:
 
 1. In your own LogRocket account create/select the Queens Art project and copy its **public app ID**.
-   Add `{provide: LOGROCKET_APP_ID, useValue: 'your-org/your-project'}` to app.config.ts providers,
-   importing the token from core/services/marketplace-monitoring. Never use a personal API token.
-2. Accept the cookie notice, then reload. A first-time consent choice takes effect for monitoring on reload.
+   Set `logRocketAppId` in `src/environments/environment.ts` (development) or
+   `src/environments/environment.prod.ts` (production). Never use a personal API token.
+2. Accept the cookie notice. A first-time accepted choice starts monitoring immediately; reload once if the
+   browser had already cached an earlier consent state.
 3. Run the Gallery/Add/Checkout demo. Confirm the following custom events arrive and contain only
    `duration_ms` (number) and `success` (boolean):
    - `marketplace_catalogue_ms`: browser-observed catalogue request duration.
@@ -236,8 +289,11 @@ Official references: [initialization](https://docs.logrocket.com/reference/init)
 [performance monitoring](https://docs.logrocket.com/docs/performance-monitoring).
 
 Remaining: configure the real public app ID, inspect actual hosted telemetry, build account dashboards and
-complete the measured case study. A physical Safari test remains manual. npm audit reports 16 moderate
-advisory entries in the Angular CLI dev-tool chain (glob/minimatch); production-only audit reports zero.
+complete the measured case study. The repeatable dashboard and evidence template is in
+`docs/marketplace-performance-case-study.md`. A physical Safari test remains manual. The current full npm audit
+reports 20 development-tree advisories (15 moderate, 4 high and 1 critical) across Angular/Karma tooling and
+transitive packages; `npm audit --omit=dev` reports zero production advisories. No unsafe dependency upgrades or
+overrides were applied.
 The proposed npm fix upgrades CLI to 22.3.0, a major change; no dependency upgrades/overrides were applied.
 LogRocket has no advisory in this audit. Its published SDK is CommonJS: Angular warns about optimization,
 not correctness. The SDK remains a separate lazy chunk; the warning was not hidden with an allowlist.
@@ -257,14 +313,14 @@ unique artwork availability and database prices. Authenticated checkout records 
 atomically, prevents competing purchases and refreshes seller earnings with the existing 15% contract.
 No shared schema changes. Includes error/retry UI, opt-in privacy-restricted monitoring, local fixtures,
 API documentation and concurrency/live-browser regression coverage. Hosted monitoring account setup remains
-manual. Validation: 254 Angular tests, 23 Laravel tests, three real MySQL tests, production build,
+manual. Validation: 256 Angular tests, 34 Laravel tests, three real MySQL tests, production build,
 TypeScript and whitespace checks; local Chrome workflow/mobile screenshots.
 
 For the Milestone 2 report/demo collect Gallery, Details, Cart and checkout screenshots; Student sales before/
 after; the API flow above; one-sale concurrency evidence; storage design; and the actual LogRocket dashboard
 screenshots after account setup. Existing ignored local screenshots are available for review.
 
-## Files added or modified (27)
+## Files added or modified (34 including the smoke-cleanup, monitoring, case-study and consent follow-up)
 
 Backend:
 
@@ -275,12 +331,16 @@ Backend:
 - `backend/tests/Feature/MarketplaceTest.php` (new)
 - `backend/tests/Integration/MarketplaceConcurrencyTest.php` (new)
 - `backend/tests/Support/checkout-worker.php` (new)
+- `backend/tests/Support/cleanup-marketplace-smoke.php` (new; follow-up)
+- `backend/tests/Feature/MarketplaceSmokeCleanupTest.php` (new; follow-up)
 - `backend/README.md`
 
 Frontend:
 
 - `src/app/app.config.ts`
 - `src/app/core/services/marketplace-monitoring.ts` and `.spec.ts` (new)
+- `src/app/shared/cookie-banner/cookie-banner.ts` and `.spec.ts` (start monitoring immediately after accepted consent)
+- `src/environments/environment.ts` and `environment.prod.ts` (LogRocket public App ID configuration)
 - `src/app/features/marketplace/marketplace-api.service.ts` and `.spec.ts` (new)
 - `src/app/features/marketplace/marketplace-server-ui.spec.ts` (new)
 - `src/app/features/marketplace/cart.ts`
@@ -296,11 +356,13 @@ Setup/documentation:
 - `package.json` and `package-lock.json` (one pinned LogRocket dependency)
 - `scripts/marketplace-smoke.mjs` (new)
 - `docs/marketplace-milestone-2.md` (new)
+- `docs/marketplace-performance-case-study.md` (dashboard and evidence template)
 - `README.md`
 
 Generated local environment, credentials, tool installations, screenshots, profiles and logs are ignored
-or outside Git. No credential values appear in the 27 review files. No Accounting, auth controller,
-Home component/image, shared model, migration or existing test file was changed.
+or outside Git. No credential values appear in the review files. No Accounting, auth controller,
+Home component/image, shared model or migration was changed; the shared CookieBanner test was
+updated to cover immediate monitoring initialization after accepted consent.
 
 ## Strict final review and Person 4 handoff
 
