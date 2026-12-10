@@ -1,0 +1,21 @@
+meta {
+  name: Accounting dashboard without login
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/accounting/dashboard
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+tests {
+  test("Returns HTTP 401 for a guest", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

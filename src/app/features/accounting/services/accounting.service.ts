@@ -190,7 +190,7 @@ export class AccountingService {
     return this.update((s) => ({ ...s, paid: { ...s.paid, [saleId]: today } }));
   }
 
-  processStudentPayouts(studentName: string): number {
+  processStudentPayouts(studentName: string, _sellerId?: string): number {
     return this.processMany(this.payouts().filter((p) => p.studentName === studentName && !p.paidOn));
   }
 

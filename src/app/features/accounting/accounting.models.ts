@@ -94,6 +94,7 @@ export interface SchoolMonth {
 }
 
 export interface SellerSummary {
+  sellerId?: string;
   studentName: string;
   sales: number;
   gross: number;

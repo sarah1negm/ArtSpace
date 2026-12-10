@@ -7,6 +7,7 @@ import { USE_STUDENT_API } from './features/student/student-api.service';
 import { routes } from './app.routes';
 import { USE_MARKETPLACE_API } from './features/marketplace/marketplace-api.service';
 import { LOGROCKET_APP_ID, MarketplaceMonitoring } from './core/services/marketplace-monitoring';
+import { USE_ACCOUNTING_API } from './features/accounting/accounting-api.token';
 import { environment } from '../environments/environment';
 
 export const appConfig: ApplicationConfig = {
@@ -16,6 +17,7 @@ export const appConfig: ApplicationConfig = {
     { provide: USE_SHARED_LOGIN, useValue: true },
     { provide: USE_STUDENT_API, useValue: true },
     { provide: USE_MARKETPLACE_API, useValue: true },
+    { provide: USE_ACCOUNTING_API, useValue: true },
     { provide: LOGROCKET_APP_ID, useValue: environment.logRocketAppId },
     provideAppInitializer(() => inject(AuthService).restoreSession()),
     provideAppInitializer(() => { void inject(MarketplaceMonitoring).initialize(); }),

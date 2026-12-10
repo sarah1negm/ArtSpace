@@ -1,5 +1,6 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { settle } from '../accounting.async';
 import { AccountingService } from '../services/accounting.service';
 
 @Component({
@@ -53,7 +54,7 @@ import { AccountingService } from '../services/accounting.service';
                 <td class="num">{{ s.earnings | currency: 'EGP' : 'code' : '1.0-2' }}</td>
                 <td class="num">{{ s.pending | currency: 'EGP' : 'code' : '1.0-2' }}</td>
                 <td>
-                  <button type="button" [disabled]="s.pending === 0" (click)="payStudent(s.studentName)">
+                  <button type="button" [disabled]="s.pending === 0" (click)="payStudent(s.studentName, s.sellerId)">
                     Pay all to {{ s.studentName }}
                   </button>
                 </td>
@@ -122,13 +123,16 @@ export class SellerPayouts {
   protected readonly message = signal('');
 
   protected pay(id: string, title: string): void {
-    if (this.acc.processPayout(id)) this.message.set(`Payout for “${title}” processed.`);
+    settle(this.acc.processPayout(id), (ok) => {
+      if (ok) this.message.set(`Payout for “${title}” processed.`);
+    });
   }
-  protected payStudent(name: string): void {
-    const n = this.acc.processStudentPayouts(name);
-    this.message.set(`${n} payout(s) processed for ${name}.`);
+  protected payStudent(name: string, sellerId?: string): void {
+    settle(this.acc.processStudentPayouts(name, sellerId), (n) =>
+      this.message.set(`${n} payout(s) processed for ${name}.`),
+    );
   }
   protected payAll(): void {
-    this.message.set(`${this.acc.processAllPayouts()} payout(s) processed.`);
+    settle(this.acc.processAllPayouts(), (n) => this.message.set(`${n} payout(s) processed.`));
   }
 }
