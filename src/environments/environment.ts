@@ -1,8 +1,8 @@
 /**
  * Public, non-secret build configuration for local/development builds.
- * Leave the value empty when LogRocket has not been provisioned.
+ * This is public project configuration, not a secret token.
  */
 export const environment = {
   production: false,
-  logRocketAppId: '',
+  logRocketAppId: 'asmqep/artspace',
 } as const;

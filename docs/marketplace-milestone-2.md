@@ -8,6 +8,17 @@ Existing authentication, Student Portal, Accounting calculations, Home assets an
 code were preserved. Git history records publication status; merging into master requires team-leader review.
 The only Student API change instruments the shared catalogue request timing.
 
+## Current Person 2 status
+
+| Status | Scope |
+| --- | --- |
+| Completed | Laravel catalogue, server-session cart, authoritative checkout, sales/commission contract, privacy-restricted monitoring integration, tests and safety documentation. |
+| Verified | Angular build/tests, Laravel feature tests, TypeScript compilation, cookie-consent initialization, and delivery of all three monitoring events from the isolated authenticated smoke run. |
+| Verified | Hosted LogRocket dashboard `Queens Art Marketplace` contains the three configured performance charts; raw payload drill-down remains a separate optional check. |
+| Verified locally | Ten authenticated normal-network samples and ten Slow 3G samples per metric, with average, median and p95 calculated from successful flows. |
+| Awaiting external configuration | Nothing required for the hosted dashboard; raw event-payload drill-down can be inspected separately if the course requests it. |
+| Dependent on Gamila | Accountant-authorized sales read/payout endpoints and consumption of the existing `artwork_sales` contract. No Accounting frontend or backend was changed here. |
+
 ## Repository audit and completed checklist
 
 | Area | Before this change | Current result |
@@ -23,8 +34,8 @@ The only Student API change instruments the shared catalogue request timing.
 | Unique artwork purchases | Missing server enforcement | One per listing; row locks and existing unique sale constraint |
 | Student sales/earnings and 15% commission | Reads existing sales | Purchases flow into this existing contract; seller payout remains Pending |
 | Accounting backend payout management | Browser demo, owned by Person 4 | Not implemented or duplicated here |
-| Monitoring | Missing | Optional privacy-restricted LogRocket SDK and three timing events |
-| Hosted monitoring dashboards/case study | No account access | Manual account steps remain below |
+| Monitoring | Missing | Privacy-restricted LogRocket SDK, all three timing events, and the hosted dashboard are configured and verified |
+| Hosted monitoring dashboards/case study | No account access | Dashboard `Queens Art Marketplace` is verified with the local controlled case study; raw payload drill-down remains optional |
 
 ## Environment installed and configured
 
@@ -208,7 +219,14 @@ The generated local test database already exists; credentials must remain privat
 
 The optional smoke command `node scripts/marketplace-smoke.mjs` requires running local servers, seeded
 demo users and the corresponding checkout's configured Laravel database. It temporarily creates one
-listing/simulated sale, then removes its own records in `finally`, including after assertion failures.
+listing/simulated sale by default, or the requested number when `MARKETPLACE_SMOKE_SAMPLES=10` is set,
+then removes its own records in `finally`, including after assertion failures.
+It declines cookie consent by default. Set `MARKETPLACE_SMOKE_CONSENT=accepted` only for an explicit,
+isolated LogRocket verification run; this does not change normal browser consent or production behavior.
+Set `MARKETPLACE_SMOKE_SLOW_3G=1` to apply a reproducible 400 ms / 50 KB/s CDP network profile for a
+Slow 3G run. With ten samples, the harness creates all fixtures under one seller session and measures
+all purchases under one buyer session, so it uses only three login POSTs and does not bypass rate limits.
+The harness prints average, median and interpolated p95 for each metric when at least ten samples exist.
 Set PHP_BIN if `php` is not on PATH. Preflight compares the CLI/server catalogue before creating anything.
 The test uses an isolated headless Chrome profile, signs out that session, and leaves normal browsers alone.
 The test-only CLI helper (`backend/tests/Support/cleanup-marketplace-smoke.php`) requires an explicit manifest,
@@ -251,7 +269,7 @@ Screenshots/timings are ignored under `__screenshots__/marketplace`; they are no
 ## LogRocket setup, privacy and report case study
 
 SDK is pinned at logrocket 12.4.0, loaded dynamically **only** with a public project ID and accepted cookie
-consent. The default environment ID is empty: no SDK download/telemetry occurs. Authenticated sessions are
+consent. An empty environment ID remains a safe opt-out: no SDK download/telemetry occurs. Authenticated sessions are
 identified only by an opaque account ID and role; no user identification call includes names, email,
 passwords, card values, cookies or session tokens.
 DOM, inputs, images, network data, console messages, automatic exception capture and IP capture are
@@ -259,37 +277,47 @@ disabled. URL sanitization removes private routes, IDs, query strings and fragme
 Cart paths survive. Consent is rechecked before initialization and sending. This intentionally prioritizes
 privacy over detailed session replay. Do not enable replay/body capture casually for auth/private pages.
 
-Manual account access required:
+Current LogRocket state:
 
-1. In your own LogRocket account create/select the Queens Art project and copy its **public app ID**.
-   Set `logRocketAppId` in `src/environments/environment.ts` (development) or
-   `src/environments/environment.prod.ts` (production). Never use a personal API token.
+1. The public App ID `asmqep/artspace` is configured in both
+   `src/environments/environment.ts` and `src/environments/environment.prod.ts`. Never use a personal
+   API token in those files.
 2. Accept the cookie notice. A first-time accepted choice starts monitoring immediately; reload once if the
    browser had already cached an earlier consent state.
-3. Run the Gallery/Add/Checkout demo. Confirm the following custom events arrive and contain only
+3. Run the Gallery/Add/Checkout demo. The isolated authenticated smoke run confirmed delivery of all three
+   event names. Confirm all three custom events arrive and contain only
    `duration_ms` (number) and `success` (boolean):
    - `marketplace_catalogue_ms`: browser-observed catalogue request duration.
    - `marketplace_add_cart_ms`: add request through confirmed cart state update.
    - `marketplace_checkout_ms`: checkout request through confirmed receipt/error.
-4. Create three custom-event metric charts, numeric duration_ms, p50/p95, split by success where available.
-   Name dashboard “Queens Art Marketplace”. Exact dashboard capabilities depend on your account plan.
+4. The hosted dashboard `Queens Art Marketplace` is verified with three charts: `Marketplace Catalogue
+   Performance` (`marketplace_catalogue_ms`), `Marketplace Add-to-Cart Performance`
+   (`marketplace_add_cart_ms`), and `Marketplace Checkout Performance` (`marketplace_checkout_ms`).
+   Each chart uses numeric `duration_ms` and the 50th percentile (p50). Exact dashboard capabilities
+   depend on your account plan.
 5. Compare normal network vs browser Slow 3G, at least 10 samples each. Save screenshots of distributions,
    failed-request outcomes and sanitized event payloads. Record browser/version, sample size and conditions.
 6. Write the case study from those actual observations: bottleneck, measured change or proposed correction,
-   before/after if a change was made, and limitations. Do not claim hosted dashboards or replay were verified
-   until you have inspected your account. No real users, card numbers or passwords should be recorded.
+   before/after if a change was made, and limitations. Keep hosted chart claims tied to the verified
+   dashboard configuration. No real users, card numbers or passwords should be recorded.
 
-Local smoke evidence (one run, localhost PHP development server, not a controlled benchmark): catalogue
-520.3 ms, add 298.0 ms, checkout 1485.1 ms. These are Resource Timing measurements, **not** LogRocket
-dashboard results. Repeat under controlled conditions before drawing performance conclusions.
+Local controlled evidence (ten normal-network and ten Slow 3G successful runs, local PHP development
+server, isolated `queens_art_marketplace_test` database): normal catalogue average 377.0 ms / median
+285.2 ms / p95 534.5 ms, add-to-cart average 273.6 ms / median 271.2 ms / p95 283.5 ms, and checkout
+average 1654.5 ms / median 1736.6 ms / p95 1821.8 ms. Slow 3G catalogue was 557.7 ms / 546.2 ms /
+613.3 ms, add-to-cart 486.4 ms / 481.5 ms / 510.8 ms, and checkout 1489.3 ms / 1576.5 ms /
+1730.1 ms. These are Resource Timing measurements, **not** the hosted chart values; the three hosted p50
+duration charts are configured in `Queens Art Marketplace`.
 
 Official references: [initialization](https://docs.logrocket.com/reference/init),
 [DOM privacy](https://docs.logrocket.com/reference/dom),
 [network privacy](https://docs.logrocket.com/reference/network),
 [performance monitoring](https://docs.logrocket.com/docs/performance-monitoring).
 
-Remaining: configure the real public app ID, inspect actual hosted telemetry, build account dashboards and
-complete the measured case study. The repeatable dashboard and evidence template is in
+Remaining: if required by the course, inspect raw hosted event payloads beyond the configured p50 charts.
+The isolated smoke benchmark produced ten normal-network and ten Slow 3G timing samples per event with
+meaningful p95 values, and the hosted dashboard is complete.
+The repeatable dashboard and evidence template is in
 `docs/marketplace-performance-case-study.md`. A physical Safari test remains manual. The current full npm audit
 reports 20 development-tree advisories (15 moderate, 4 high and 1 critical) across Angular/Karma tooling and
 transitive packages; `npm audit --omit=dev` reports zero production advisories. No unsafe dependency upgrades or
@@ -298,7 +326,8 @@ The proposed npm fix upgrades CLI to 22.3.0, a major change; no dependency upgra
 LogRocket has no advisory in this audit. Its published SDK is CommonJS: Angular warns about optimization,
 not correctness. The SDK remains a separate lazy chunk; the warning was not hidden with an allowlist.
 Monitoring initialization does not block application bootstrap, and up to 30 coarse timing events are
-buffered during lazy loading. No actual account dashboard/privacy upload has been verified.
+buffered during lazy loading. Hosted dashboard `Queens Art Marketplace` is verified with all three
+chart configurations and their corresponding custom events.
 
 ## Commit and proposed PR description
 
@@ -312,8 +341,8 @@ Description: Gallery and Details now use active backend listings; session-backed
 unique artwork availability and database prices. Authenticated checkout records existing sale snapshots
 atomically, prevents competing purchases and refreshes seller earnings with the existing 15% contract.
 No shared schema changes. Includes error/retry UI, opt-in privacy-restricted monitoring, local fixtures,
-API documentation and concurrency/live-browser regression coverage. Hosted monitoring account setup remains
-manual. Validation: 256 Angular tests, 34 Laravel tests, three real MySQL tests, production build,
+API documentation and concurrency/live-browser regression coverage. Hosted dashboard `Queens Art Marketplace`
+contains the three p50 `duration_ms` charts. Validation: 256 Angular tests, 34 Laravel tests, three real MySQL tests, production build,
 TypeScript and whitespace checks; local Chrome workflow/mobile screenshots.
 
 For the Milestone 2 report/demo collect Gallery, Details, Cart and checkout screenshots; Student sales before/
