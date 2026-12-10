@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { CHART_COLORS, ChartComponent } from '../chart/chart';
+import { settle } from '../accounting.async';
 import { AccountingService, monthLabel } from '../services/accounting.service';
 
 @Component({
@@ -140,16 +141,20 @@ export class DepartmentBudget {
     e: Event, type: string, month: string, desc: HTMLInputElement, amount: HTMLInputElement,
   ): void {
     e.preventDefault();
-    const ok = this.acc.addLedgerEntry({
-      type: type === 'income' ? 'income' : 'expense',
-      month,
-      label: desc.value,
-      amount: amount.valueAsNumber,
-    });
-    if (ok) {
-      desc.value = '';
-      amount.value = '';
-    }
-    this.message.set(ok ? 'Entry added.' : 'Enter a description and an amount above zero.');
+    settle(
+      this.acc.addLedgerEntry({
+        type: type === 'income' ? 'income' : 'expense',
+        month,
+        label: desc.value,
+        amount: amount.valueAsNumber,
+      }),
+      (ok) => {
+        if (ok) {
+          desc.value = '';
+          amount.value = '';
+        }
+        this.message.set(ok ? 'Entry added.' : 'Enter a description and an amount above zero.');
+      },
+    );
   }
 }

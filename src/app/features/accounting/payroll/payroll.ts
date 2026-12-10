@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { PayrollReport } from '../accounting.models';
+import { settle } from '../accounting.async';
 import { AccountingService } from '../services/accounting.service';
 
 @Component({
@@ -146,8 +147,13 @@ export class Payroll {
   protected saveBase(e: Event, input: HTMLInputElement): void {
     e.preventDefault();
     const id = this.selectedId();
-    const ok = !!id && this.acc.setBaseSalary(id, input.valueAsNumber);
-    this.message.set(ok ? 'Base salary updated.' : 'Enter a valid salary.');
+    if (!id) {
+      this.message.set('Enter a valid salary.');
+      return;
+    }
+    settle(this.acc.setBaseSalary(id, input.valueAsNumber), (ok) =>
+      this.message.set(ok ? 'Base salary updated.' : 'Enter a valid salary.'),
+    );
   }
 
   protected add(
@@ -155,19 +161,22 @@ export class Payroll {
     label: HTMLInputElement, amount: HTMLInputElement,
   ): void {
     e.preventDefault();
-    if (this.acc.addAdjustment(id, kind, label.value, amount.valueAsNumber)) {
-      label.value = '';
-      amount.value = '';
-      this.message.set('Saved.');
-    } else {
-      this.message.set('Enter a label and an amount above zero.');
-    }
+    settle(this.acc.addAdjustment(id, kind, label.value, amount.valueAsNumber), (ok) => {
+      if (ok) {
+        label.value = '';
+        amount.value = '';
+        this.message.set('Saved.');
+      } else {
+        this.message.set('Enter a label and an amount above zero.');
+      }
+    });
   }
 
   protected generate(e: Event, month: string): void {
     e.preventDefault();
-    const value = this.acc.generateReport(month);
-    this.generatedReport.set(value ? { value, revision: this.acc.dataRevision() } : null);
+    settle(this.acc.generateReport(month), (value) =>
+      this.generatedReport.set(value ? { value, revision: this.acc.dataRevision() } : null),
+    );
   }
 
   protected download(): void {
