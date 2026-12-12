@@ -72,6 +72,31 @@ uses linear interpolation for percentiles. The new multi-sample harness performs
 only three login POSTs per run (seller, buyer, seller verification), avoiding the
 old one-flow-per-process rate-limit problem without bypassing authentication.
 
+## Independent local verification (12 December 2026)
+
+One additional consent-accepted run was executed from the current checkout using
+the existing guarded Chrome smoke harness. Angular was served at
+`127.0.0.1:4200`, Laravel at `127.0.0.1:8000`, and the configured local MySQL
+application database was `queens_art_local`. The run covered catalogue browsing,
+search, details, loaded artwork images, add-to-cart animation, cart reload,
+unique-quantity enforcement, mobile and desktop layout checks, simulated
+checkout, sold-item exclusion, student sales/commission output, and CSRF
+rejection. It completed with zero uncaught browser exceptions.
+
+| Flow | Samples | Browser Resource Timing | Result |
+| --- | ---: | ---: | --- |
+| Catalogue | 1 | 549.3 ms | Passed |
+| Add to cart | 1 | 273.2 ms | Passed |
+| Checkout | 1 | 366.6 ms | Passed |
+
+The harness removed one temporary artwork and its sale. A subsequent read-only
+query found zero rows with the smoke-test title pattern in both `artworks` and
+`artwork_sales`. The run exercised the consent-gated monitoring code path, but
+hosted LogRocket event delivery and dashboard rendering were not independently
+re-opened during this verification; the dashboard statements above remain based
+on the prior dated account evidence. This single sample is not a replacement for
+the documented ten-sample normal/Slow 3G benchmark.
+
 ## Hosted dashboard configuration (verified)
 
 The team's LogRocket project contains the dashboard `Queens Art Marketplace`:
