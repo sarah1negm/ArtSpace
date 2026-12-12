@@ -4,7 +4,7 @@
     <button type="button" class="button secondary" (click)="listings.retryLoad()">Retry loading artworks</button>
   }
   <header class="page-header">
-    <a routerLink="/gallery">Back to gallery</a><a routerLink="/gallery/cart">View cart</a>
+    <a routerLink="/">Home</a><a routerLink="/gallery/cart">View cart</a>
   </header>
   @if (listings.loading()) {
     <p role="status">Loading artwork details...</p>

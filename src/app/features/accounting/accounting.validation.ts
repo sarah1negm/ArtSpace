@@ -5,7 +5,7 @@ import {
   isText,
   uniqueIds,
 } from '../../core/services/storage-validation';
-import { AccountingState, Adjustment, LedgerEntry, StaffMember } from './accounting.models';
+import { AccountingState, Adjustment, LedgerEntry, MonthlyBase, SellerSale, StaffMember } from './accounting.models';
 
 const adjustments = (value: unknown): value is Adjustment[] =>
   Array.isArray(value) &&
@@ -20,11 +20,15 @@ export function isAccountingState(value: unknown): value is AccountingState {
     !isRecord(value) ||
     !Array.isArray(value['staff']) ||
     !Array.isArray(value['ledger']) ||
-    !isRecord(value['paid'])
+    !isRecord(value['paid']) ||
+    !Array.isArray(value['monthlyBase']) ||
+    !Array.isArray(value['sales'])
   )
     return false;
   const staff = value['staff'];
   const ledger = value['ledger'];
+  const monthlyBase = value['monthlyBase'];
+  const sales = value['sales'];
   return (
     staff.every(
       (item): item is StaffMember =>
@@ -49,6 +53,15 @@ export function isAccountingState(value: unknown): value is AccountingState {
         isAmount(item['amount']),
     ) &&
     uniqueIds(ledger) &&
-    Object.values(value['paid']).every(isDate)
+    Object.values(value['paid']).every(isDate) &&
+    monthlyBase.every((item): item is MonthlyBase => isRecord(item) &&
+      typeof item['month'] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(item['month']) &&
+      isAmount(item['tuition']) && isAmount(item['studio']) &&
+      isAmount(item['galleryGross']) && isAmount(item['operating'])) &&
+    sales.every((item): item is SellerSale => isRecord(item) &&
+      isText(item['id']) && isText(item['studentName']) && isText(item['artworkTitle']) &&
+      isDate(item['soldOn']) && isAmount(item['price']) &&
+      typeof item['commissionRate'] === 'number' && item['commissionRate'] >= 0 && item['commissionRate'] <= 1 &&
+      (item['commissionMinor'] === undefined || (Number.isInteger(item['commissionMinor']) && (item['commissionMinor'] as number) >= 0)))
   );
 }

@@ -29,6 +29,26 @@
       </ul>
 
       <button type="button" class="primary-btn" (click)="startEdit()">Edit profile</button>
+      @if (auth.sharedLogin) {
+        <section class="delete-account" aria-labelledby="delete-account-title">
+          @if (!deleteConfirmation()) {
+            <button type="button" class="danger-btn" (click)="beginDelete()">Delete account</button>
+          } @else {
+            <h2 id="delete-account-title">Delete your account?</h2>
+            <p>This permanently removes your profile and signs you out. Accounts with recorded sales cannot be deleted.</p>
+            <form (ngSubmit)="deleteAccount()">
+              <label for="delete-password">Password</label>
+              <input id="delete-password" name="delete-password" type="password" autocomplete="current-password"
+                required [value]="deletePassword()" (input)="deletePassword.set($any($event.target).value)" />
+              @if (deleteError()) { <p class="error" role="alert">{{ deleteError() }}</p> }
+              <button type="submit" class="danger-btn" [disabled]="deleting()">
+                {{ deleting() ? 'Deleting account…' : 'Permanently delete account' }}
+              </button>
+              <button type="button" class="link-btn" [disabled]="deleting()" (click)="cancelDelete()">Cancel</button>
+            </form>
+          }
+        </section>
+      }
       @if (user.role === 'student') {
         @if (student.loadStatus() === 'unreadable' || student.loadStatus() === 'invalid') {
           <p role="alert">{{ student.storageError() }}</p>

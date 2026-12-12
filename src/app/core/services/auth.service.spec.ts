@@ -1,5 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { AuthService } from './auth.service';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AuthService, USE_SHARED_LOGIN } from './auth.service';
+import { User } from '../models/user.model';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -65,5 +68,59 @@ describe('AuthService', () => {
     service.updateProfile({ name: 'Sara Ali' });
     expect(service.currentUser()?.name).toBe('Sara Ali');
     expect(localStorage.getItem('artspace_users')).toContain('Sara Ali');
+  });
+});
+
+describe('AuthService server profile deletion', () => {
+  let service: AuthService;
+  let http: HttpTestingController;
+  const user: User = {
+    id: 'user-1', username: 'student1', name: 'Student One', email: 'student@example.test',
+    picture: '', passwordHash: '', cardLast4: '1234', preferences: { theme: 'light', newsletter: false }, role: 'student',
+  };
+
+  beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=csrf-test-token; path=/';
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: USE_SHARED_LOGIN, useValue: true },
+      ],
+    });
+    service = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+    service.currentUser.set(user);
+  });
+
+  afterEach(() => {
+    http.verify();
+    document.cookie = 'XSRF-TOKEN=; max-age=0; path=/';
+  });
+
+  it('initializes CSRF, deletes with password confirmation, and clears the session user', async () => {
+    const deletion = service.deleteServerProfile('correct-password');
+    http.expectOne({ method: 'GET', url: '/api/auth/session' }).flush({ user });
+    await Promise.resolve();
+    const request = http.expectOne({ method: 'DELETE', url: '/api/auth/profile' });
+    expect(request.request.body).toEqual({ password: 'correct-password' });
+    expect(request.request.headers.get('X-XSRF-TOKEN')).toBe('csrf-test-token');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    expect(await deletion).toEqual({ ok: true, error: '' });
+    expect(service.currentUser()).toBeNull();
+  });
+
+  it('keeps the session when the server refuses deletion', async () => {
+    const deletion = service.deleteServerProfile('correct-password');
+    http.expectOne({ method: 'GET', url: '/api/auth/session' }).flush({ user });
+    await Promise.resolve();
+    http.expectOne({ method: 'DELETE', url: '/api/auth/profile' }).flush(
+      { message: 'This account has financial sales records and cannot be deleted.' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    expect(await deletion).toEqual({
+      ok: false,
+      error: 'This account has financial sales records and cannot be deleted.',
+    });
+    expect(service.currentUser()).toEqual(user);
   });
 });

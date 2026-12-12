@@ -20,10 +20,4 @@ export class Home {
     { icon: '📊', title: 'For the school', text: 'Accounting, payroll, seller payouts and budgets with clear charts.' },
   ];
 
-  artworks = [
-    { id: 1, title: 'Morning Light', artist: 'Student Artist', price: 1200, image: 'artworks/featured/morning-light.svg' },
-    { id: 2, title: 'Blue Studio', artist: 'Student Artist', price: 900, image: 'artworks/featured/blue-studio.svg' },
-    { id: 3, title: 'City Dreams', artist: 'Student Artist', price: 1500, image: 'artworks/featured/city-dreams.svg' },
-    { id: 4, title: 'Quiet Garden', artist: 'Student Artist', price: 750, image: 'artworks/featured/quiet-garden.svg' },
-  ];
 }

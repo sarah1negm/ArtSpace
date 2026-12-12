@@ -551,7 +551,7 @@ describe('Storage read recovery', () => {
       .click();
     harness.detectChanges();
     expect(TestBed.inject(CartService).total()).toBe(125);
-    expect(page.querySelector('a')!.getAttribute('href')).toBe('/gallery');
+    expect(page.querySelector('a')!.getAttribute('href')).toBe('/');
   });
 
   it('shows not found for genuinely nonexistent artwork after a successful catalogue load', async () => {

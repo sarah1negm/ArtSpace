@@ -16,7 +16,6 @@ export class App {
   constructor() {
     const auth = inject(AuthService);
     const storage = inject(StorageService);
-    auth.seedDemoUsers();
 
     effect(() => {
       const user = auth.currentUser();

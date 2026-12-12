@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { Artwork, ArtworkDraft } from '../student.models';
 import { StudentService } from '../student.service';
 
@@ -88,7 +89,6 @@ import { StudentService } from '../student.service';
           <p>{{ artwork.category }} · {{ artwork.price | currency: 'EGP' : 'code' }}</p>
           <p>{{ artwork.description }}</p>
           <div class="actions">
-            <a [href]="'/gallery/' + artwork.id">View in Gallery</a>
             <button type="button" (click)="edit(artwork, listingTitle)">Edit</button>
             @if (removingId() === artwork.id) {
               <button type="button" [disabled]="student.busy()" (click)="remove(artwork)">Confirm removal</button>
@@ -112,6 +112,7 @@ import { StudentService } from '../student.service';
   `,
 })
 export class ArtworkManagement {
+  private readonly router = inject(Router);
   protected readonly student = inject(StudentService);
   protected readonly maxPrice = 10_000_000;
   private readonly imageLimit = this.student.api ? 2 * 1024 * 1024 : 500_000;
@@ -201,6 +202,10 @@ export class ArtworkManagement {
       return;
     }
     this.reset();
+    if (!editingId && this.student.api && typeof saved === 'object' && saved) {
+      await this.router.navigate(['/gallery'], { queryParams: { posted: saved.id } });
+      return;
+    }
     this.message.set(editingId ? 'Listing updated.' : 'Listing added.');
   }
 

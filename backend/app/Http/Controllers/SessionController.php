@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ArtworkSale;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
 class SessionController extends Controller
@@ -69,6 +71,38 @@ class SessionController extends Controller
         $this->saveProfile($user, $data);
 
         return response()->noContent(201);
+    }
+
+    public function profile(Request $request)
+    {
+        return $this->show($request);
+    }
+
+    public function deleteProfile(Request $request)
+    {
+        $data = $request->validate(['password' => ['required', 'string', 'max:72']]);
+        $user = $request->user();
+
+        if (! Hash::check($data['password'], $user->password)) {
+            return response()->json(['message' => 'The password is incorrect.'], 422);
+        }
+
+        if (ArtworkSale::where('user_id', $user->id)->exists()) {
+            return response()->json([
+                'message' => 'This account has financial sales records and cannot be deleted.',
+            ], 409);
+        }
+
+        if ($user->role === 'admin' && User::where('role', 'admin')->count() <= 1) {
+            return response()->json(['message' => 'The last administrator account cannot be deleted.'], 409);
+        }
+
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $user->delete();
+
+        return response()->noContent();
     }
 
     public function updateProfile(Request $request)

@@ -25,7 +25,7 @@ class StudentDemoSeeder extends Seeder
         }
 
         DB::transaction(function () use ($password) {
-            foreach (['one', 'two'] as $number) {
+            foreach (['one', 'two', 'three'] as $number) {
                 $username = 'portal-demo-'.$number;
                 $student = User::where('email', $username.'@example.test')->first();
 
@@ -44,7 +44,7 @@ class StudentDemoSeeder extends Seeder
                     $student->save();
                 }
 
-                $courseName = $number === 'one' ? 'Drawing Fundamentals' : 'Printmaking';
+                $courseName = ['one' => 'Drawing Fundamentals', 'two' => 'Printmaking', 'three' => 'Sculpture Basics'][$number];
                 $course = StudentCourseEnrollment::firstOrCreate(['user_id' => $student->id, 'name' => $courseName]);
                 $studio = StudioMembership::firstOrCreate(
                     ['user_id' => $student->id, 'name' => 'Open Studio'],

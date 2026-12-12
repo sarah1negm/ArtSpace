@@ -1,7 +1,7 @@
 <section class="marketplace">
   <header class="page-header">
     <h1>Your Shopping Cart</h1>
-    <a routerLink="/gallery">Continue exploring</a>
+    <a routerLink="/">Home</a>
   </header>
   @if (cartService.storageError()) { <p role="alert">{{ cartService.storageError() }}</p> }
   @if (cartService.storageError()) {
@@ -112,7 +112,7 @@
       <div class="empty">
         <h2>Your cart is empty</h2>
         <p>Find something you love in our student gallery.</p>
-        <a class="button" routerLink="/gallery">Browse artworks</a>
+        <a class="button" routerLink="/">Home</a>
       </div>
   }
   }

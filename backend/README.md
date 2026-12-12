@@ -18,13 +18,13 @@ php artisan artspace:create-user alice_accounting alice@example.test accountant
 php artisan artspace:create-user artspace_admin admin@example.test admin
 ```
 
-The command prompts for a password. Each teammate can choose a separate password in their local environment. Existing browser-only accounts and records are not imported into Laravel.
+The `artspace:create-user` Artisan command is registered from `app/Console/Commands` and prompts for a password. Each teammate can choose a separate password in their local environment. Existing browser-only accounts and records are not imported into Laravel.
 
 - `GET /api/auth/session` returns `{ user: null }` for a guest or `{ user: { id, username, name, email, role, picture, cardLast4, preferences } }`.
 - `POST /api/auth/session` accepts `identifier` and `password`, creates the Laravel session, and returns the same user envelope.
 - `DELETE /api/auth/session` invalidates the session and returns 204.
 - `POST /api/auth/register` creates a student from `username`, `name`, `email`, `password`, optional `picture` and `cardLast4`, and `preferences` containing `theme` and `newsletter`.
-- Authenticated `PATCH /api/auth/profile` accepts `name`, `email`, optional `picture`, and `preferences`. It returns the updated user envelope.
+- Authenticated `GET /api/auth/profile` reads the current profile. `PATCH /api/auth/profile` accepts `name`, `email`, optional `picture`, and `preferences`, and returns the updated user envelope. `DELETE /api/auth/profile` requires the current password; it refuses deletion when the account owns financial sales records or is the last administrator, then invalidates the session and deletes the account.
 
 Angular uses relative URLs, the Laravel session cookie, and the standard `XSRF-TOKEN` cookie and `X-XSRF-TOKEN` header. Fetch the session before issuing writes to initialize the CSRF cookie. Protect each feature's private Laravel routes with session authentication and its server-side role check.
 
@@ -40,13 +40,25 @@ Student routes require an authenticated Laravel session and a student role. Reco
 - `POST /api/student/invoices` accepts `feeId` and returns the invoice. Each student fee can be invoiced once.
 - `POST /api/student/invoices/{id}/payments` simulates full payment. The server sets the date and amount, and a retry returns the recorded payment.
 - `GET /api/student/artworks` lists owned artwork. `POST /api/student/artworks` creates a listing. `PATCH /api/student/artworks/{id}` updates it, and `DELETE` at the same path removes it from active listings. Multipart edits send `POST` with `_method=PATCH`. Artwork fields are `title`, `description`, `category`, `price`, and either `imageUrl` or multipart `image`. An edit can retain the existing image.
-- `GET /api/student/sales` returns recorded sales, payout status, 15% commission, and earnings. It reads sale snapshots from `artwork_sales`. Connect the Accounting or order workflow to these records once the team agrees on the shared sales schema.
+- `GET /api/student/sales` returns the current student's recorded sales, payout status, 15% commission, and earnings from `artwork_sales`. The accountant/admin API uses the same sale records for payout processing.
+
+## Accounting API and role checks
+
+Every `/api/accounting/*` endpoint requires a Laravel session and an `accountant` or `admin` role. The role is checked by server middleware on every request; Angular route guards only control navigation and are not the authorization boundary. Public signup always creates a `student`. Provision accountant/admin accounts from a trusted server terminal with `php artisan artspace:create-user ...`.
+
+- `GET /api/accounting` returns database-backed payroll staff and adjustments, department ledger entries, monthly financial bases, marketplace seller sales, and paid payout dates.
+- `PATCH /api/accounting/staff/{id}` updates a staff member's base salary.
+- `POST /api/accounting/staff/{id}/adjustments` adds an allowance or deduction. `DELETE /api/accounting/staff/{staffId}/adjustments/{adjustmentId}` removes one.
+- `POST /api/accounting/ledger` adds a monthly income or expense entry. `DELETE /api/accounting/ledger/{id}` removes it.
+- `POST /api/accounting/payouts/process` accepts `saleIds`; the server locks those `artwork_sales` rows, marks pending payouts paid with its current date, and returns the updated accounting state. Repeated requests are safe and do not change an already paid date.
+
+Money is stored as integer piasters. The server returns EGP display amounts and the authoritative per-sale commission in piasters so the client does not recalculate financial payouts with floating-point arithmetic. Accounting tables and local-only seed fixtures are created by the migrations and `AccountingDemoSeeder`.
 
 ## Storage
 
 MySQL is the source of truth for users, server sessions, enrollment, membership, fees, invoices, invoice payments, artworks, and sales. Money is stored as integer piasters and returned in EGP. Uploaded files are stored on Laravel's local disk with generated names. The database stores their paths. Soft-deleted artwork stays available to financial references. Replaced and removed files remain on disk for potential cleanup and are unavailable at their former image URLs.
 
-Laravel uses an HttpOnly session cookie and a separate readable CSRF cookie. Use HTTPS with secure session cookies in production. API-backed student records stay in Angular memory and private views clear when the signed-in student changes. Marketplace now uses a Laravel session cart; Accounting demo data still uses browser storage.
+Laravel uses an HttpOnly session cookie and a separate readable CSRF cookie. Session data is encrypted before it is written to the database (`SESSION_ENCRYPT=true`). The session cookie uses SameSite=Lax; `SESSION_SECURE_COOKIE` defaults to enabled when `APP_ENV=production`, so deploy over HTTPS. Angular sends the CSRF cookie in the `X-XSRF-TOKEN` header on same-origin writes. API-backed student and accounting records stay in Angular memory and clear when the signed-in identity or role changes. Marketplace uses a Laravel session cart.
 
 ## Marketplace
 
@@ -65,4 +77,4 @@ After generating the local application key, run `php artisan test` from this dir
 
 ## Local demo records
 
-Set `ARTSPACE_DEMO_PASSWORD` in your terminal to a local-only password of at least 12 bytes before running `php artisan db:seed --class=StudentDemoSeeder` from `backend`. This adds student users `portal-demo-one@example.test` and `portal-demo-two@example.test`, course and studio fees, and sale records with paid and pending payouts. Rerunning the seeder preserves existing passwords, invoices, and payments. With Laravel running in its local environment and Angular running through the development proxy, sign in through the normal Queens Art login form with either seeded demo email or username. The local sign-in creates a Laravel session, restores it on refresh, and enables API-backed Student Portal screens for that session. Use the generated password for those accounts. Sign out from the navbar before switching students. The same shared session endpoints serve these seeded accounts and regular Queens Art accounts.
+Set `ARTSPACE_DEMO_PASSWORD` in your terminal to a local-only password of at least 12 bytes, then run `php artisan migrate --seed` from `backend` in the local environment. This creates three student users (`portal-demo-one`, `portal-demo-two`, and `portal-demo-three`), course and studio fees, sale records, three database-backed artworks, and local accounting fixtures for payroll, ledger, and monthly bases. Rerunning the seeders preserves existing passwords and edited accounting records. With Laravel running locally and Angular using the development proxy, sign in through the normal Queens Art login form with a seeded username or email and the password you supplied. Provision an accountant/admin with the Artisan command before accessing `/accounting`.

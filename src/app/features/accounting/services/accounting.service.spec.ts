@@ -1,6 +1,11 @@
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { StorageService } from '../../../core/services/storage.service';
-import { AccountingService } from './accounting.service';
+import { AccountingService, USE_ACCOUNTING_API } from './accounting.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { initialState } from '../accounting.mock';
 
 describe('AccountingService', () => {
   let service: AccountingService;
@@ -83,5 +88,61 @@ describe('AccountingService', () => {
     const m = service.monthly()[5];
     expect(m.expenses).toBe(m.payroll + m.operating + m.galleryExpenses);
     expect(m.net).toBe(m.income - m.expenses);
+  });
+});
+
+describe('AccountingService Laravel integration', () => {
+  let service: AccountingService;
+  let http: HttpTestingController;
+  const currentUser = signal({ id: 'accountant-1', role: 'accountant' });
+
+  beforeEach(() => {
+    currentUser.set({ id: 'accountant-1', role: 'accountant' });
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: USE_ACCOUNTING_API, useValue: true },
+        { provide: AuthService, useValue: { currentUser } },
+      ],
+    });
+    service = TestBed.inject(AccountingService);
+    http = TestBed.inject(HttpTestingController);
+    TestBed.flushEffects();
+  });
+
+  afterEach(() => http.verify());
+
+  it('loads accounting records from the server for an accountant', async () => {
+    const request = http.expectOne({ method: 'GET', url: '/api/accounting' });
+    request.flush(initialState());
+    await Promise.resolve();
+    expect(service.recordsAvailable()).toBeTrue();
+    expect(service.payroll().length).toBe(6);
+    expect(service.payouts().length).toBeGreaterThan(0);
+  });
+
+  it('saves payroll changes through the protected API and replaces optimistic state with the response', async () => {
+    const initial = initialState();
+    http.expectOne({ method: 'GET', url: '/api/accounting' }).flush(initial);
+    await Promise.resolve();
+    expect(service.setBaseSalary('t1', 15000)).toBeTrue();
+    await Promise.resolve();
+    const request = http.expectOne({ method: 'PATCH', url: '/api/accounting/staff/t1' });
+    expect(request.request.body).toEqual({ baseSalary: 15000 });
+    const saved = initialState();
+    saved.staff[0].baseSalary = 15000;
+    request.flush(saved);
+    await Promise.resolve();
+    expect(service.payroll().find(item => item.id === 't1')?.baseSalary).toBe(15000);
+  });
+
+  it('clears in-memory accounting records when the signed-in role changes away from accounting', async () => {
+    http.expectOne({ method: 'GET', url: '/api/accounting' }).flush(initialState());
+    await Promise.resolve();
+    expect(service.recordsAvailable()).toBeTrue();
+    currentUser.set({ id: 'student-1', role: 'student' });
+    TestBed.flushEffects();
+    expect(service.recordsAvailable()).toBeFalse();
+    expect(service.payroll()).toEqual([]);
   });
 });

@@ -247,6 +247,29 @@ export class AuthService {
     return this.writeAccount('PATCH', '/api/auth/profile', changes);
   }
 
+  async deleteServerProfile(password: string): Promise<AuthResult> {
+    if (!this.http) return this.fail('Account deletion requires the server account service.');
+    const currentUser = this.currentUser();
+    if (!currentUser) return this.fail('Sign in before deleting your account.');
+    try {
+      await firstValueFrom(this.http.get(this.sessionUrl).pipe(timeout(10000)));
+      await firstValueFrom(this.http.delete('/api/auth/profile', { body: { password } }).pipe(timeout(10000)));
+      if (currentUser === this.currentUser()) {
+        this.currentUser.set(null);
+        this.rememberUsername('', false);
+      }
+      return { ok: true, error: '' };
+    } catch (error) {
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 401) return this.fail('Your session expired. Sign in again and retry.');
+        if (error.status === 419) return this.fail('Your session expired. Reload the page and retry.');
+        if ([409, 422].includes(error.status) && typeof error.error?.message === 'string')
+          return this.fail(error.error.message);
+      }
+      return this.fail('The account could not be deleted. Try again.');
+    }
+  }
+
   private async loginServer(identifier: string, password: string, remember: boolean): Promise<AuthResult> {
     const http = this.http!;
     try {

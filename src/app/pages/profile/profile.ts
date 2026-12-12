@@ -1,7 +1,7 @@
 import { Component, computed, inject, OnDestroy, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../core/services/auth.service';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { StudentService } from '../../features/student/student.service';
 
 @Component({
@@ -13,6 +13,7 @@ import { StudentService } from '../../features/student/student.service';
 export class Profile implements OnDestroy {
   private savedTimer?: ReturnType<typeof setTimeout>;
   auth = inject(AuthService);
+  private readonly router = inject(Router);
   readonly student = inject(StudentService);
   readonly listings = this.student.artworks;
   private fb = inject(FormBuilder);
@@ -21,6 +22,10 @@ export class Profile implements OnDestroy {
   saved = signal(false);
   picture = signal('');
   error = signal('');
+  deleting = signal(false);
+  deleteConfirmation = signal(false);
+  deletePassword = signal('');
+  deleteError = signal('');
 
   form = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
@@ -79,5 +84,42 @@ export class Profile implements OnDestroy {
   }
 
   cancel() { this.editing.set(false); }
+
+  beginDelete(): void {
+    this.deletePassword.set('');
+    this.deleteError.set('');
+    this.deleteConfirmation.set(true);
+  }
+
+  cancelDelete(): void {
+    if (this.deleting()) return;
+    this.deletePassword.set('');
+    this.deleteError.set('');
+    this.deleteConfirmation.set(false);
+  }
+
+  async deleteAccount(): Promise<void> {
+    if (this.deleting()) return;
+    const password = this.deletePassword();
+    if (!password) {
+      this.deleteError.set('Enter your password to confirm account deletion.');
+      return;
+    }
+    this.deleting.set(true);
+    this.deleteError.set('');
+    try {
+      const result = await this.auth.deleteServerProfile(password);
+      if (!result.ok) {
+        this.deleteError.set(result.error);
+        return;
+      }
+      this.deleteConfirmation.set(false);
+      this.deletePassword.set('');
+      await this.router.navigateByUrl('/');
+    } finally {
+      this.deleting.set(false);
+    }
+  }
+
   ngOnDestroy(): void { clearTimeout(this.savedTimer); }
 }

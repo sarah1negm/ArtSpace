@@ -29,6 +29,8 @@ export interface SellerSale {
   soldOn: string;
   price: number;
   commissionRate: number;
+  /** Server-calculated commission in piasters for database-backed sales. */
+  commissionMinor?: number;
 }
 
 /** Everything the accountant can change; persisted in localStorage. */
@@ -37,6 +39,8 @@ export interface AccountingState {
   ledger: LedgerEntry[];
   /** saleId -> ISO date the seller payout was processed */
   paid: Record<string, string>;
+  monthlyBase: MonthlyBase[];
+  sales: SellerSale[];
 }
 
 export interface MonthlyBase {
@@ -94,7 +98,6 @@ export interface SchoolMonth {
 }
 
 export interface SellerSummary {
-  sellerId?: string;
   studentName: string;
   sales: number;
   gross: number;
