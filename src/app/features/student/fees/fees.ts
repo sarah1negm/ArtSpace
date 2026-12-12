@@ -9,7 +9,9 @@ import { StudentService } from '../student.service';
   styleUrl: '../student.scss',
   template: `
     <h1>Student fees</h1>
-    @if (!student.recordsAvailable()) {
+    @if (student.loading()) {
+      <p role="status" aria-live="polite">Loading fees and payment history...</p>
+    } @else if (!student.recordsAvailable()) {
       <p role="alert">{{ student.storageError() }} Fee balances and payment history are unavailable until recovery succeeds.</p>
       <button type="button" (click)="student.retryLoad()">Retry loading student records</button>
     } @else {
@@ -43,18 +45,36 @@ import { StudentService } from '../student.service';
       </table>
     </div>
     <p><a routerLink="../invoices">Manage invoices</a></p>
-    <section class="panel">
+    <section class="panel" aria-label="Payment history">
       <h2>Payment history</h2>
-      <ul>
-        @for (payment of student.paymentHistory(); track payment.id) {
-          <li>
-            {{ payment.paidOn | date: 'mediumDate' }} · {{ payment.label }} ·
-            {{ payment.amount | currency: 'EGP' : 'code' }}
-          </li>
-        } @empty {
-          <li>No payments yet.</li>
-        }
-      </ul>
+      <div class="scroll" tabindex="0" role="region" aria-label="Payment history records">
+        <table class="payment-history-table">
+          <thead>
+            <tr>
+              <th scope="col">Payment date</th>
+              <th scope="col">Invoice / reference</th>
+              <th scope="col">Fee</th>
+              <th scope="col">Amount</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (payment of student.paymentHistory(); track payment.id) {
+              <tr>
+                <td>{{ payment.paidOn | date: 'mediumDate' }}</td>
+                <td>{{ payment.id }}</td>
+                <td>{{ payment.label }}</td>
+                <td>{{ payment.amount | currency: 'EGP' : 'code' }}</td>
+                <td>{{ payment.paidOn ? 'Paid' : 'Unpaid' }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">No payments yet.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     </section>
     }
   `,
