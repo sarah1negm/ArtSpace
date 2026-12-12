@@ -19,3 +19,7 @@ dd { margin: 0; }
   border: 1px solid var(--auth-border); cursor: not-allowed;
 }
 .link-btn:disabled { color: var(--auth-disabled-text); cursor: not-allowed; }
+.delete-account { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--auth-border); }
+.danger-btn { padding: .6rem 1rem; border: 0; border-radius: 6px; background: #9f2d3d; color: #fff; font-weight: 700; cursor: pointer; }
+.danger-btn:disabled { opacity: .65; cursor: wait; }
+.delete-account form { display: grid; gap: .6rem; max-width: 24rem; }

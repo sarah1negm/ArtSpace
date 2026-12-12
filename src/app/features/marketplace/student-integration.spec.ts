@@ -56,7 +56,7 @@ describe('Student listings across the Marketplace', () => {
         .id,
     ).toBe(id);
     auth.logout();
-    const gallery = await harness.navigateByUrl('/gallery', Gallery);
+    const gallery = await harness.navigateByUrl('/gallery?entry=home', Gallery);
     gallery.search.set('INTEGRATION sunrise');
     gallery.setCategory('Painting');
     gallery.setPrice('min', '450');
@@ -105,7 +105,7 @@ describe('Student listings across the Marketplace', () => {
     harness.detectChanges();
     expect(harness.routeNativeElement!.textContent).toContain('Edited Sunrise');
     expect(cart.total()).toBe(1650);
-    const gallery = await harness.navigateByUrl('/gallery', Gallery);
+    const gallery = await harness.navigateByUrl('/gallery?entry=home', Gallery);
     gallery.search.set('Edited Sunrise');
     expect(gallery.filteredArtworks().length).toBe(1);
     expect(catalog.artworks().filter((a) => a.id === id).length).toBe(1);
@@ -147,9 +147,7 @@ describe('Student listings across the Marketplace', () => {
     const blocks = await home.getDeferBlocks();
     await blocks[0].render(DeferBlockState.Complete);
     home.detectChanges();
-    expect(home.nativeElement.querySelector(`a[href="/gallery/${id}"]`)?.textContent).toContain(
-      draft.title,
-    );
+    expect(home.nativeElement.querySelector('.previews')?.textContent).toContain(draft.title);
     await auth.login('accountant1', 'Pass1234', false);
     expect(students.artworks()).toEqual([]);
     expect(

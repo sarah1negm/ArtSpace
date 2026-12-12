@@ -1,8 +1,11 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, InjectionToken, computed, effect, inject, signal, untracked } from '@angular/core';
+import { firstValueFrom, Observable } from 'rxjs';
 import { loadError } from '../../../core/services/storage-validation';
 import { isAccountingState } from '../accounting.validation';
-import { StorageService } from '../../../core/services/storage.service';
-import { COMMISSION_RATE, MONTHLY_BASE, SELLER_SALES, STORAGE_KEY, initialState } from '../accounting.mock';
+import { StorageService, StoredData } from '../../../core/services/storage.service';
+import { COMMISSION_RATE, STORAGE_KEY, initialState } from '../accounting.mock';
+import { AuthService } from '../../../core/services/auth.service';
 import {
   AccountingState,
   Adjustment,
@@ -17,6 +20,10 @@ import {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const sum = (items: readonly { amount: number }[]) => items.reduce((t, i) => t + i.amount, 0);
 
+export const USE_ACCOUNTING_API = new InjectionToken<boolean>('Use Laravel accounting APIs', {
+  providedIn: 'root', factory: () => false,
+});
+
 export const monthLabel = (month: string): string => {
   const [y, m] = month.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en', { month: 'short', year: '2-digit' });
@@ -26,24 +33,64 @@ export const monthLabel = (month: string): string => {
 export class AccountingService {
   private readonly writeError = signal('');
   private readonly storage = inject(StorageService);
-  private readonly loaded = signal(this.storage.loadLocal(STORAGE_KEY, isAccountingState));
+  private readonly apiEnabled = inject(USE_ACCOUNTING_API);
+  private readonly http = this.apiEnabled ? inject(HttpClient) : null;
+  private readonly auth = this.apiEnabled ? inject(AuthService) : null;
+  private readonly loaded = signal<StoredData<AccountingState>>(this.apiEnabled
+    ? { status: 'unreadable' }
+    : this.storage.loadLocal(STORAGE_KEY, isAccountingState));
+  private serverQueue: Promise<void> = Promise.resolve();
+  private serverGeneration = 0;
   readonly loadStatus = computed(() => this.loaded().status);
-  readonly recordsAvailable = computed(() => ['loaded', 'missing'].includes(this.loadStatus()));
+  readonly recordsAvailable = computed(() => this.apiEnabled
+    ? this.loadStatus() === 'loaded'
+    : ['loaded', 'missing'].includes(this.loadStatus()));
   private readonly revision = signal(0);
   readonly dataRevision = this.revision.asReadonly();
-  readonly storageError = computed(() => loadError(this.loadStatus(), 'accounting records') || this.writeError());
+  readonly apiError = signal('');
+  readonly storageError = computed(() => this.apiEnabled
+    ? this.apiError() || loadError(this.loadStatus(), 'accounting records') || this.writeError()
+    : loadError(this.loadStatus(), 'accounting records') || this.writeError());
   private readonly state = computed<AccountingState>(() => {
     const result = this.loaded();
-    return result.status === 'loaded' ? result.value : result.status === 'missing'
-      ? initialState() : { staff: [], ledger: [], paid: {} };
+    if (result.status === 'loaded') return result.value;
+    // Demo data is only a local development fallback. An authenticated API session
+    // must never reveal that fallback after access is revoked or records are unavailable.
+    if (!this.apiEnabled && result.status === 'missing') return initialState();
+    return { staff: [], ledger: [], paid: {}, monthlyBase: [], sales: [] };
   });
+
+  constructor() {
+    if (this.http && this.auth) {
+      let identity = '';
+      effect(() => {
+        const user = this.auth!.currentUser();
+        const next = user && ['accountant', 'admin'].includes(user.role) ? `${user.id}:${user.role}` : '';
+        if (next === identity) return;
+        identity = next;
+        untracked(() => {
+          const generation = ++this.serverGeneration;
+          this.loaded.set({ status: next ? 'unreadable' : 'missing' });
+          this.apiError.set('');
+          this.writeError.set('');
+          this.revision.update(value => value + 1);
+          if (next) void this.loadServer(generation);
+        });
+      });
+    }
+  }
+
   retryLoad(): void {
     this.writeError.set('');
+    if (this.apiEnabled) {
+      void this.loadServer();
+      return;
+    }
     this.loaded.set(this.storage.loadLocal(STORAGE_KEY, isAccountingState));
     this.revision.update(value => value + 1);
   }
 
-  readonly months = MONTHLY_BASE.map((m) => m.month);
+  get months(): string[] { return this.state().monthlyBase.map((m) => m.month); }
   readonly commissionRate = COMMISSION_RATE;
 
   // ---------------- payroll ----------------
@@ -69,8 +116,8 @@ export class AccountingService {
 
   // ---------------- seller payouts ----------------
   readonly payouts = computed(() =>
-    SELLER_SALES.map((s) => {
-      const commission = round2(s.price * s.commissionRate);
+    this.state().sales.map((s) => {
+      const commission = s.commissionMinor === undefined ? round2(s.price * s.commissionRate) : s.commissionMinor / 100;
       const paidOn = this.state().paid[s.id] ?? null;
       return { ...s, commission, earnings: round2(s.price - commission), paidOn, status: paidOn ? 'Paid' : 'Pending' };
     }),
@@ -97,7 +144,7 @@ export class AccountingService {
   // ---------------- gallery department ----------------
   readonly ledger = computed(() => this.state().ledger);
   readonly galleryMonthly = computed<GalleryMonth[]>(() =>
-    MONTHLY_BASE.map((m) => {
+    this.state().monthlyBase.map((m) => {
       const entries = this.state().ledger.filter((e) => e.month === m.month);
       const commission = round2(m.galleryGross * COMMISSION_RATE);
       const otherIncome = sum(entries.filter((e) => e.type === 'income'));
@@ -119,7 +166,7 @@ export class AccountingService {
   readonly monthly = computed<SchoolMonth[]>(() => {
     const payroll = this.totalPayroll();
     const gallery = this.galleryMonthly();
-    return MONTHLY_BASE.map((m, i) => {
+    return this.state().monthlyBase.map((m, i) => {
       const g = gallery[i];
       const income = round2(m.tuition + m.studio + g.income);
       const expenses = round2(payroll + m.operating + g.expenses);
@@ -138,31 +185,32 @@ export class AccountingService {
   // ---------------- payroll actions ----------------
   setBaseSalary(staffId: string, amount: number): boolean {
     this.writeError.set('');
-    if (!Number.isFinite(amount) || amount < 0) return false;
+    if (!Number.isFinite(amount) || amount < 0 || !this.state().staff.some(item => item.id === staffId)) return false;
     return this.update((s) => ({
       ...s,
       staff: s.staff.map((m) => (m.id === staffId ? { ...m, baseSalary: round2(amount) } : m)),
-    }));
+    }), this.http ? () => this.http!.patch('/api/accounting/staff/' + encodeURIComponent(staffId), { baseSalary: amount }) : undefined);
   }
 
   addAdjustment(staffId: string, kind: 'allowances' | 'deductions', label: string, amount: number): boolean {
     this.writeError.set('');
     const clean = label.trim();
-    if (!clean || !Number.isFinite(amount) || amount <= 0) return false;
+    if (!clean || !Number.isFinite(amount) || amount <= 0 || !this.state().staff.some(item => item.id === staffId)) return false;
     const adj: Adjustment = { id: crypto.randomUUID(), label: clean, amount: round2(amount) };
     return this.update((s) => ({
       ...s,
       staff: s.staff.map((m) => (m.id === staffId ? { ...m, [kind]: [...m[kind], adj] } : m)),
-    }));
+    }), this.http ? () => this.http!.post(`/api/accounting/staff/${encodeURIComponent(staffId)}/adjustments`, { kind, label: clean, amount }) : undefined);
   }
 
   removeAdjustment(staffId: string, kind: 'allowances' | 'deductions', adjId: string): boolean {
+    if (!this.state().staff.some(item => item.id === staffId && item[kind].some(adj => adj.id === adjId))) return false;
     return this.update((s) => ({
       ...s,
       staff: s.staff.map((m) =>
         m.id === staffId ? { ...m, [kind]: m[kind].filter((a) => a.id !== adjId) } : m,
       ),
-    }));
+    }), this.http ? () => this.http!.delete(`/api/accounting/staff/${encodeURIComponent(staffId)}/adjustments/${encodeURIComponent(adjId)}`) : undefined);
   }
 
   generateReport(month: string): PayrollReport | null {
@@ -185,12 +233,13 @@ export class AccountingService {
   // ---------------- payout actions (simulated) ----------------
   processPayout(saleId: string): boolean {
     this.writeError.set('');
-    if (!SELLER_SALES.some((s) => s.id === saleId) || this.state().paid[saleId]) return false;
+    if (!this.state().sales.some((s) => s.id === saleId) || this.state().paid[saleId]) return false;
     const today = this.today();
-    return this.update((s) => ({ ...s, paid: { ...s.paid, [saleId]: today } }));
+    return this.update((s) => ({ ...s, paid: { ...s.paid, [saleId]: today } }),
+      this.http ? () => this.http!.post('/api/accounting/payouts/process', { saleIds: [saleId] }) : undefined);
   }
 
-  processStudentPayouts(studentName: string, _sellerId?: string): number {
+  processStudentPayouts(studentName: string): number {
     return this.processMany(this.payouts().filter((p) => p.studentName === studentName && !p.paidOn));
   }
 
@@ -202,21 +251,24 @@ export class AccountingService {
   addLedgerEntry(entry: Omit<LedgerEntry, 'id'>): boolean {
     this.writeError.set('');
     const label = entry.label.trim();
-    if (!label || !Number.isFinite(entry.amount) || entry.amount <= 0 || !this.months.includes(entry.month)) {
+    if (!label || !Number.isFinite(entry.amount) || entry.amount <= 0 || !this.months.includes(entry.month) || !['income', 'expense'].includes(entry.type)) {
       return false;
     }
     return this.update((s) => ({
       ...s,
       ledger: [...s.ledger, { ...entry, label, amount: round2(entry.amount), id: crypto.randomUUID() }],
-    }));
+    }), this.http ? () => this.http!.post('/api/accounting/ledger', { ...entry, label }) : undefined);
   }
 
   removeLedgerEntry(id: string): boolean {
-    return this.update((s) => ({ ...s, ledger: s.ledger.filter((e) => e.id !== id) }));
+    if (!this.state().ledger.some(entry => entry.id === id)) return false;
+    return this.update((s) => ({ ...s, ledger: s.ledger.filter((e) => e.id !== id) }),
+      this.http ? () => this.http!.delete('/api/accounting/ledger/' + encodeURIComponent(id)) : undefined);
   }
 
   /** Restore the demo data (handy before a presentation). */
   reset(): boolean {
+    if (this.apiEnabled) return false;
     return this.update(() => initialState());
   }
 
@@ -225,20 +277,69 @@ export class AccountingService {
     this.writeError.set('');
     if (!rows.length) return 0;
     const today = this.today();
-    return this.update((s) => ({ ...s, paid: { ...s.paid, ...Object.fromEntries(rows.map((r) => [r.id, today])) } })) ? rows.length : 0;
+    const ids = rows.map(row => row.id);
+    return this.update((s) => ({ ...s, paid: { ...s.paid, ...Object.fromEntries(ids.map(id => [id, today])) } }),
+      this.http ? () => this.http!.post('/api/accounting/payouts/process', { saleIds: ids }) : undefined) ? rows.length : 0;
   }
 
-  private update(fn: (s: AccountingState) => AccountingState): boolean {
+  private update(fn: (s: AccountingState) => AccountingState, request?: () => Observable<unknown>): boolean {
     this.writeError.set('');
-    if (!['loaded', 'missing'].includes(this.loadStatus())) return false;
+    if (this.apiEnabled && !request) return false;
+    if (!(this.apiEnabled ? this.loadStatus() === 'loaded' : ['loaded', 'missing'].includes(this.loadStatus()))) return false;
     const next = fn(this.state());
-    if (!this.storage.setLocal(STORAGE_KEY, next)) {
+    if (!this.apiEnabled && !this.storage.setLocal(STORAGE_KEY, next)) {
       this.writeError.set('Your changes could not be saved. Browser storage may be full or blocked. No payroll, payout or budget data was changed. Please free storage or allow site storage, then try again.');
       return false;
     }
     this.loaded.set({ status: 'loaded', value: next });
     this.revision.update(value => value + 1);
+    if (this.apiEnabled && request) this.persistServer(request);
     return true;
+  }
+
+  private async loadServer(generation = this.serverGeneration): Promise<void> {
+    if (!this.http || !this.auth || !['accountant', 'admin'].includes(this.auth.currentUser()?.role ?? '')) return;
+    this.apiError.set('');
+    try {
+      const state = await firstValueFrom(this.http.get<AccountingState>('/api/accounting'));
+      if (generation !== this.serverGeneration) return;
+      if (!isAccountingState(state)) throw new Error('Invalid accounting response.');
+      this.loaded.set({ status: 'loaded', value: state });
+      this.revision.update(value => value + 1);
+    } catch (error) {
+      if (generation !== this.serverGeneration) return;
+      this.loaded.set({ status: 'unreadable' });
+      this.apiError.set(this.describeApiError(error));
+    }
+  }
+
+  private persistServer(request: () => Observable<unknown>): void {
+    const owner = this.auth?.currentUser()?.id;
+    this.serverQueue = this.serverQueue.then(async () => {
+      if (!owner || this.auth?.currentUser()?.id !== owner) return;
+      try {
+        const state = await firstValueFrom(request());
+        if (this.auth?.currentUser()?.id !== owner) return;
+        if (!isAccountingState(state)) throw new Error('Invalid accounting response.');
+        this.loaded.set({ status: 'loaded', value: state });
+        this.writeError.set('');
+        this.apiError.set('');
+        this.revision.update(value => value + 1);
+      } catch (error) {
+        if (this.auth?.currentUser()?.id !== owner) return;
+        this.writeError.set(this.describeApiError(error));
+        await this.loadServer();
+      }
+    });
+  }
+
+  private describeApiError(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 401) return 'Your server session expired. Sign in again.';
+      if (error.status === 403) return 'Your account does not have access to accounting records.';
+      if ([409, 422].includes(error.status) && typeof error.error?.message === 'string') return error.error.message;
+    }
+    return 'The accounting server could not complete this request. Retry to reload records.';
   }
 
   private today(): string {

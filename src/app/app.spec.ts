@@ -21,7 +21,6 @@ describe('App cookie initialization', () => {
       currentUser: signal<User | null>(null),
       isLoggedIn: () => false,
       role: () => null,
-      seedDemoUsers: jasmine.createSpy('seedDemoUsers'),
     };
     await TestBed.configureTestingModule({
       imports: [App],

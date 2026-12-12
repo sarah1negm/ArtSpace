@@ -1,14 +1,11 @@
-import { effect, Injectable, InjectionToken, inject } from '@angular/core';
-import { AuthService } from './auth.service';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 import { StorageService } from './storage.service';
 
 /** Public project ID, never a LogRocket personal/API token. Empty disables monitoring. */
 export const LOGROCKET_APP_ID = new InjectionToken<string>('LogRocket public app ID', {
   providedIn: 'root', factory: () => '',
 });
-type MonitoringSdk = Pick<typeof import('logrocket'), 'init' | 'track'> & {
-  identify?: (id: string, traits?: Record<string, string>) => void;
-};
+type MonitoringSdk = Pick<typeof import('logrocket'), 'init' | 'track'>;
 export const LOGROCKET_LOADER = new InjectionToken<() => Promise<MonitoringSdk>>('LogRocket loader', {
   providedIn: 'root', factory: () => async () => (await import('logrocket')).default,
 });
@@ -36,20 +33,9 @@ export class MarketplaceMonitoring {
   private readonly appId = inject(LOGROCKET_APP_ID);
   private readonly storage = inject(StorageService);
   private readonly loader = inject(LOGROCKET_LOADER);
-  private readonly auth = inject(AuthService);
   private sdk: MonitoringSdk | null = null;
   private initializing = false;
-  private identifiedUserId: string | null = null;
   private pending: { metric: MarketplaceMetric; duration_ms: number; success: boolean }[] = [];
-
-  constructor() {
-    // Track only an opaque account ID and role. Never send names, emails,
-    // passwords, card data, cookies or session tokens to LogRocket.
-    effect(() => {
-      this.auth.currentUser();
-      this.identifyCurrentUser();
-    });
-  }
 
   async initialize(): Promise<void> {
     if (!this.appId || this.storage.getCookie('artspace_consent') !== 'accepted') return;
@@ -62,26 +48,11 @@ export class MarketplaceMonitoring {
         shouldSendData: () => this.storage.getCookie('artspace_consent') === 'accepted',
       });
       this.sdk = sdk;
-      this.identifyCurrentUser();
       for (const { metric, duration_ms, success } of this.pending) {
         if (this.storage.getCookie('artspace_consent') === 'accepted') sdk.track(metric, { duration_ms, success });
       }
     } catch { /* Optional monitoring must never interrupt the application. */ }
     finally { this.initializing = false; this.pending = []; }
-  }
-
-  private identifyCurrentUser(): void {
-    const user = this.auth.currentUser();
-    if (!user) {
-      this.identifiedUserId = null;
-      return;
-    }
-    const id = String(user.id);
-    if (!this.sdk || this.identifiedUserId === id) return;
-    this.identifiedUserId = id;
-    try {
-      this.sdk.identify?.(`user:${id}`, { role: user.role });
-    } catch { /* Identification is optional and must never affect the app. */ }
   }
 
   measure(metric: MarketplaceMetric, started: number, success: boolean): void {

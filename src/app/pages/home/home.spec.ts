@@ -1,16 +1,37 @@
 import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { Home } from './home';
+import { StudentService } from '../../features/student/student.service';
+import { USE_MARKETPLACE_API } from '../../features/marketplace/marketplace-api.service';
+
+const apiListings = [
+  { id: 'art-1', title: 'First artwork', artist: 'Artist One', description: 'One', price: 100, imageUrl: '/api/artwork-images/one.jpg', category: 'Painting' as const },
+  { id: 'art-2', title: 'Second artwork', artist: 'Artist Two', description: 'Two', price: 200, imageUrl: '/api/artwork-images/two.jpg', category: 'Print' as const },
+  { id: 'art-3', title: 'Third artwork', artist: 'Artist Three', description: 'Three', price: 300, imageUrl: '/api/artwork-images/three.jpg', category: 'Other' as const },
+  { id: 'art-4', title: 'Fourth artwork', artist: 'Artist Four', description: 'Four', price: 400, imageUrl: '/api/artwork-images/four.jpg', category: 'Painting' as const },
+];
 
 describe('Home', () => {
   let fixture: ComponentFixture<Home>;
 
   beforeEach(async () => {
-    localStorage.clear(); sessionStorage.clear();
+    localStorage.clear();
+    sessionStorage.clear();
+    const studentApi = {
+      publicListings: signal(apiListings),
+      listingsError: signal(''),
+      listingsReady: signal(true),
+      retryLoad: jasmine.createSpy('retryLoad'),
+    };
     await TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       imports: [Home],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        { provide: USE_MARKETPLACE_API, useValue: true },
+        { provide: StudentService, useValue: studentApi },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(Home);
     fixture.detectChanges();
@@ -26,26 +47,21 @@ describe('Home', () => {
     expect(text).toContain('Sign up');
   });
 
-  it('loads all four featured artwork images from local assets when the deferred section renders', async () => {
+  it('shows at most three API-backed artworks and a See all link', async () => {
     const blocks = await fixture.getDeferBlocks();
     await blocks[0].render(DeferBlockState.Complete);
-    await fixture.whenStable();
-    const images = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLImageElement>('.previews img');
-    expect(images.length).toBe(4);
-    for (const [index, image] of Array.from(images).entries()) {
-      const artwork = fixture.componentInstance.artworks[index];
-      expect(image.alt).toBe(artwork.title);
-      expect(image.getAttribute('src')).toBe(artwork.image);
-      expect(new URL(image.src).origin).toBe(location.origin);
-      expect(artwork.image).toMatch(/^artworks\/featured\/.+\.svg$/);
-      image.loading = 'eager';
-      await image.decode();
-      expect(image.complete).toBeTrue();
-      expect(image.naturalWidth).toBe(800);
-      expect(image.naturalHeight).toBe(600);
-      const bounds = image.getBoundingClientRect();
-      expect(bounds.width).toBeGreaterThan(0);
-      expect(bounds.height).toBeCloseTo(bounds.width * .75, 0);
-    }
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const images = element.querySelectorAll<HTMLImageElement>('.previews img');
+    expect(images.length).toBe(3);
+    expect(Array.from(images).map(image => image.alt)).toEqual([
+      'First artwork', 'Second artwork', 'Third artwork',
+    ]);
+    expect(Array.from(images).map(image => image.getAttribute('src'))).toEqual([
+      '/api/artwork-images/one.jpg', '/api/artwork-images/two.jpg', '/api/artwork-images/three.jpg',
+    ]);
+    const seeAll = element.querySelector<HTMLAnchorElement>('.previews a.btn.primary');
+    expect(seeAll?.textContent?.trim()).toBe('See all');
+    expect(seeAll?.getAttribute('href')).toBe('/gallery?entry=home');
   });
 });

@@ -2,18 +2,13 @@
 
 namespace Database\Seeders;
 
-use App\Models\LedgerEntry;
-use App\Models\MonthlyFinancial;
-use App\Models\StaffMember;
+use App\Models\AccountingAdjustment;
+use App\Models\AccountingLedgerEntry;
+use App\Models\AccountingMonthlyBase;
+use App\Models\AccountingStaffMember;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
-/**
- * Local demo data for Accounting: staff with allowances and deductions, historical school
- * figures for the last six months, and Gallery department entries. Safe to run repeatedly.
- * Seller payouts need sales: run StudentDemoSeeder (and checkout in the Marketplace) for those.
- */
 class AccountingDemoSeeder extends Seeder
 {
     public function run(): void
@@ -22,45 +17,60 @@ class AccountingDemoSeeder extends Seeder
             throw new RuntimeException('Accounting demo data is available only in local and testing environments.');
         }
 
-        DB::transaction(function () {
-            $staff = [
-                ['Layla Hassan', 'Teacher', 'Painting', 1400000, [['allowance', 'Transport', 50000], ['allowance', 'Materials', 40000], ['deduction', 'Income tax', 140000], ['deduction', 'Insurance', 45000]]],
-                ['Omar Farouk', 'Teacher', 'Printmaking', 1300000, [['allowance', 'Transport', 50000], ['deduction', 'Income tax', 130000], ['deduction', 'Insurance', 42000]]],
-                ['Nadia Samir', 'Teacher', 'Drawing', 1250000, [['allowance', 'Transport', 50000], ['deduction', 'Income tax', 125000], ['deduction', 'Insurance', 40000]]],
-                ['Karim Adel', 'Teacher', 'Sculpture', 1200000, [['allowance', 'Studio hazard', 60000], ['deduction', 'Income tax', 120000], ['deduction', 'Insurance', 39000]]],
-                ['Mona Said', 'Staff', 'Administrator', 900000, [['allowance', 'Transport', 40000], ['deduction', 'Income tax', 80000], ['deduction', 'Insurance', 30000]]],
-                ['Youssef Ali', 'Staff', 'Studio technician', 750000, [['allowance', 'Overtime', 35000], ['deduction', 'Income tax', 60000], ['deduction', 'Insurance', 26000]]],
-            ];
-            foreach ($staff as [$name, $role, $title, $base, $adjustments]) {
-                $member = StaffMember::firstOrCreate(
-                    ['name' => $name],
-                    ['role' => $role, 'title' => $title, 'base_salary_minor' => $base],
-                );
-                if ($member->wasRecentlyCreated) {
-                    foreach ($adjustments as [$kind, $label, $amount]) {
-                        $member->adjustments()->create(['kind' => $kind, 'label' => $label, 'amount_minor' => $amount]);
-                    }
-                }
-            }
+        $staff = [
+            ['Layla Hassan', 'Teacher', 'Painting', 1400000, [['Transport', 50000], ['Materials', 40000]], [['Income tax', 140000], ['Insurance', 45000]]],
+            ['Omar Farouk', 'Teacher', 'Printmaking', 1300000, [['Transport', 50000]], [['Income tax', 130000], ['Insurance', 42000]]],
+            ['Nadia Samir', 'Teacher', 'Drawing', 1250000, [['Transport', 50000]], [['Income tax', 125000], ['Insurance', 40000]]],
+            ['Karim Adel', 'Teacher', 'Sculpture', 1200000, [['Studio hazard', 60000]], [['Income tax', 120000], ['Insurance', 39000]]],
+            ['Mona Said', 'Staff', 'Administrator', 900000, [['Transport', 40000]], [['Income tax', 80000], ['Insurance', 30000]]],
+            ['Youssef Ali', 'Staff', 'Studio technician', 750000, [['Overtime', 35000]], [['Income tax', 60000], ['Insurance', 26000]]],
+        ];
 
-            // [tuition, studio, operating] in piasters, newest month first.
-            $history = [
-                [5500000, 1100000, 2250000], [5800000, 1150000, 2250000], [6100000, 1200000, 2200000],
-                [3600000, 800000, 2050000], [3800000, 850000, 2050000], [4200000, 900000, 2100000],
-            ];
-            foreach ($history as $back => [$tuition, $studio, $operating]) {
-                $month = now()->startOfMonth()->subMonths($back)->format('Y-m');
-                MonthlyFinancial::firstOrCreate(
-                    ['month' => $month],
-                    ['tuition_minor' => $tuition, 'studio_minor' => $studio, 'operating_minor' => $operating],
-                );
-                foreach ([['Hosting & payment fees', 80000], ['Curation & photography', 100000 + (5 - $back) * 15000]] as [$label, $amount]) {
-                    LedgerEntry::firstOrCreate(
-                        ['department' => 'Gallery', 'month' => $month, 'type' => 'expense', 'label' => $label],
+        foreach ($staff as [$name, $role, $title, $salary, $allowances, $deductions]) {
+            $member = AccountingStaffMember::firstOrCreate(
+                ['name' => $name],
+                ['staff_role' => $role, 'title' => $title, 'base_salary_minor' => $salary],
+            );
+            foreach ([['allowances', $allowances], ['deductions', $deductions]] as [$kind, $items]) {
+                foreach ($items as [$label, $amount]) {
+                    AccountingAdjustment::firstOrCreate(
+                        ['staff_member_id' => $member->id, 'kind' => $kind, 'label' => $label],
                         ['amount_minor' => $amount],
                     );
                 }
             }
-        });
+        }
+
+        $months = [
+            ['2026-06', 4200000, 900000, 600000, 2100000],
+            ['2026-07', 3800000, 850000, 750000, 2050000],
+            ['2026-08', 3600000, 800000, 520000, 2050000],
+            ['2026-09', 6100000, 1200000, 980000, 2200000],
+            ['2026-10', 5800000, 1150000, 1240000, 2250000],
+            ['2026-11', 5500000, 1100000, 1560000, 2250000],
+        ];
+        foreach ($months as [$month, $tuition, $studio, $gross, $operating]) {
+            AccountingMonthlyBase::firstOrCreate(['month' => $month], [
+                'tuition_minor' => $tuition,
+                'studio_minor' => $studio,
+                'gallery_gross_minor' => $gross,
+                'operating_minor' => $operating,
+            ]);
+
+            AccountingLedgerEntry::firstOrCreate(
+                ['month' => $month, 'type' => 'expense', 'label' => 'Hosting & payment fees'],
+                ['amount_minor' => 80000],
+            );
+            AccountingLedgerEntry::firstOrCreate(
+                ['month' => $month, 'type' => 'expense', 'label' => 'Curation & photography'],
+                ['amount_minor' => 100000 + (array_search($month, array_column($months, 0), true) * 15000)],
+            );
+            if ($month === '2026-09') {
+                AccountingLedgerEntry::firstOrCreate(
+                    ['month' => $month, 'type' => 'income', 'label' => 'Gallery opening tickets'],
+                    ['amount_minor' => 150000],
+                );
+            }
+        }
     }
 }

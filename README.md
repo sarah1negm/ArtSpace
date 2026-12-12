@@ -12,7 +12,12 @@ ng serve        # http://localhost:4200
 ng test --watch=false --browsers=ChromeHeadless
 
 ## Local accounts
-student1 Â· accountant1 Â· admin1
+
+The live app uses Laravel-backed accounts. For local demo records, set `ARTSPACE_DEMO_PASSWORD` and follow the [backend seeding instructions](backend/README.md#local-demo-records). No browser-only demo accounts are automatically created by the app.
+
+## Backend and authentication report
+
+See the [Person 1 implementation report](docs/person-1-backend-authentication-report.md) for implementation scope, role-protected Accounting APIs, local setup and verification results.
 
 ## Rules
 - Work only in your folder: features/marketplace | student | accounting

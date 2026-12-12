@@ -1,13 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CartService } from '../cart';
 import { CATEGORIES, ArtworkCategory } from '../artworks';
 import { ArtworkCatalog } from '../artwork-catalog';
 import { AddToCart } from '../shared/add-to-cart';
 import { ListingsService } from '../listings.service';
 
-export type SortOrder = 'title' | 'price-asc' | 'price-desc' | 'popularity';
+export type SortOrder = '' | 'title' | 'price-asc' | 'price-desc' | 'popularity';
 @Component({
   selector: 'app-gallery',
   imports: [CurrencyPipe, RouterLink, AddToCart],
@@ -16,6 +16,7 @@ export type SortOrder = 'title' | 'price-asc' | 'price-desc' | 'popularity';
 })
 export class Gallery {
   readonly listings = inject(ListingsService);
+  private readonly route = inject(ActivatedRoute);
   readonly cartService: CartService = inject(CartService);
   readonly artworks = inject(ArtworkCatalog).artworks;
   readonly categories = CATEGORIES;
@@ -23,7 +24,9 @@ export class Gallery {
   readonly category = signal<ArtworkCategory | ''>('');
   readonly minPrice = signal<number | null>(null);
   readonly maxPrice = signal<number | null>(null);
-  readonly sort = signal<SortOrder>('title');
+  readonly sort = signal<SortOrder>('');
+  readonly postedId = signal(this.route.snapshot.queryParamMap.get('posted') ?? '');
+  readonly postedNotice = computed(() => this.postedId() ? 'Posted' : '');
   readonly invalidRange = computed(
     () =>
       this.minPrice() !== null && this.maxPrice() !== null && this.minPrice()! > this.maxPrice()!,
@@ -40,8 +43,12 @@ export class Gallery {
         (min === null || item.price >= min) &&
         (max === null || item.price <= max),
     );
+    const postedId = this.postedId();
     return result.sort((a, b) => {
+      if (postedId && a.id === postedId) return -1;
+      if (postedId && b.id === postedId) return 1;
       switch (this.sort()) {
+        case '': return 0;
         case 'price-asc':
           return a.price - b.price || a.title.localeCompare(b.title);
         case 'price-desc':
@@ -63,7 +70,7 @@ export class Gallery {
   }
   setSort(value: string): void {
     if (
-      value === 'title' ||
+      value === '' || value === 'title' ||
       value === 'price-asc' ||
       value === 'price-desc' ||
       value === 'popularity'
@@ -75,6 +82,6 @@ export class Gallery {
     this.category.set('');
     this.minPrice.set(null);
     this.maxPrice.set(null);
-    this.sort.set('title');
+    this.sort.set('');
   }
 }

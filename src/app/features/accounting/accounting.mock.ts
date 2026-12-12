@@ -61,4 +61,6 @@ export const initialState = (): AccountingState => ({
   staff: structuredClone(INITIAL_STAFF) as StaffMember[],
   ledger: galleryLedger(),
   paid: { 'sale-0': '2026-09-30', 'sale-3': '2026-10-15' },
+  monthlyBase: structuredClone(MONTHLY_BASE) as MonthlyBase[],
+  sales: structuredClone(SELLER_SALES) as SellerSale[],
 });
