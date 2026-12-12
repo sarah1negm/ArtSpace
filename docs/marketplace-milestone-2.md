@@ -193,6 +193,11 @@ Current verification:
   sales/earnings. Missing CSRF is rejected with 419; no uncaught browser exceptions.
 - At 390px Gallery and Cart did not overflow horizontally; screenshots were captured at 390px and 1365px.
   This is Chrome emulation, not physical iPhone/Safari testing.
+- Independent verification on 12 December 2026 repeated one consent-accepted local Chrome flow against
+  `queens_art_local`: catalogue 549.3 ms, add-to-cart 273.2 ms, checkout 366.6 ms; all journeys passed,
+  one smoke artwork/sale was removed, and a read-only follow-up query found zero remaining smoke rows.
+  The existing ten-sample benchmark and hosted dashboard evidence are retained above; hosted LogRocket
+  delivery was not re-opened from the account during this run.
 
 Tests added: API validation/price tampering, unique quantities, cart persistence, auth/own-artwork rejection,
 atomic rollback, idempotency, sold/deleted items, commission/sales integration, actual concurrency;
