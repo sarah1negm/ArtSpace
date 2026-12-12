@@ -23,6 +23,13 @@ describe('Navbar', () => {
     expect(text()).not.toContain('Logout');
   });
 
+  it('links to the Gallery through the approved home entry route', () => {
+    fixture.detectChanges();
+    const gallery = fixture.nativeElement.querySelector('a[routerLink="/gallery"]') as HTMLAnchorElement;
+    expect(gallery).not.toBeNull();
+    expect(gallery.getAttribute('href')).toBe('/gallery?entry=home');
+  });
+
   it('shows My Dashboard for a student', () => {
     auth.currentUser.set({ role: 'student' } as User);
     fixture.detectChanges();

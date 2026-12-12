@@ -38,7 +38,7 @@ export class MarketplaceMonitoring {
   private pending: { metric: MarketplaceMetric; duration_ms: number; success: boolean }[] = [];
 
   async initialize(): Promise<void> {
-    if (!this.appId || this.storage.getCookie('artspace_consent') !== 'accepted') return;
+    if (!this.appId || this.sdk || this.initializing || this.storage.getCookie('artspace_consent') !== 'accepted') return;
     this.initializing = true;
     try {
       const sdk = await this.loader();

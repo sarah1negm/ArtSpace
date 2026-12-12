@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { LOGROCKET_APP_ID, LOGROCKET_LOADER, MarketplaceMonitoring, MONITORING_PRIVACY } from './marketplace-monitoring';
 import { StorageService } from './storage.service';
+import { environment } from '../../../environments/environment';
+import { environment as productionEnvironment } from '../../../environments/environment.prod';
 
 describe('Marketplace monitoring privacy', () => {
   let consent: string;
@@ -74,5 +76,29 @@ describe('Marketplace monitoring privacy', () => {
     await initialized;
     expect(sdk.init).not.toHaveBeenCalled();
     expect(sdk.track).not.toHaveBeenCalled();
+  });
+
+  it('does not send telemetry without consent', () => {
+    consent = 'declined';
+    const monitor = TestBed.inject(MarketplaceMonitoring);
+    monitor.measure('marketplace_catalogue_ms', performance.now(), true);
+    expect(sdk.track).not.toHaveBeenCalled();
+  });
+
+  it('does not initialize the SDK more than once when initialization is concurrent', async () => {
+    let finish!: (value: typeof sdk) => void;
+    loader.and.returnValue(new Promise(resolve => { finish = resolve; }));
+    const monitor = TestBed.inject(MarketplaceMonitoring);
+    const first = monitor.initialize();
+    const second = monitor.initialize();
+    expect(loader).toHaveBeenCalledTimes(1);
+    finish(sdk);
+    await Promise.all([first, second]);
+    expect(sdk.init).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the public project ID in development and production configurations', () => {
+    expect(environment.logRocketAppId).toBe('asmqep/artspace');
+    expect(productionEnvironment.logRocketAppId).toBe('asmqep/artspace');
   });
 });
