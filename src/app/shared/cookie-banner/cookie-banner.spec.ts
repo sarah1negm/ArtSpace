@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { CookieBanner } from './cookie-banner';
 import { StorageService } from '../../core/services/storage.service';
+import { MarketplaceMonitoring } from '../../core/services/marketplace-monitoring';
 
 describe('CookieBanner', () => {
   beforeEach(async () => {
@@ -22,6 +23,22 @@ describe('CookieBanner', () => {
     comp.choose('accepted');
     expect(document.cookie).toContain('artspace_consent=accepted');
     expect(comp.visible()).toBeFalse();
+  });
+
+  it('starts monitoring immediately after accepted consent', () => {
+    const monitoring = TestBed.inject(MarketplaceMonitoring);
+    const initialize = spyOn(monitoring, 'initialize').and.resolveTo();
+    const comp = TestBed.createComponent(CookieBanner).componentInstance;
+    comp.choose('accepted');
+    expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start monitoring after declined consent', () => {
+    const monitoring = TestBed.inject(MarketplaceMonitoring);
+    const initialize = spyOn(monitoring, 'initialize').and.resolveTo();
+    const comp = TestBed.createComponent(CookieBanner).componentInstance;
+    comp.choose('declined');
+    expect(initialize).not.toHaveBeenCalled();
   });
 
   it('shows the choice for malformed consent without changing unrelated cookies', () => {
