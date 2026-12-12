@@ -126,6 +126,9 @@ export class AccountingService {
     const map = new Map<string, SellerSummary>();
     for (const p of this.payouts()) {
       const row = map.get(p.studentName) ?? {
+        // Browser demo sales have no separate user record, so the stable demo seller name
+        // is used as the summary key. Laravel-backed summaries provide the real user ID.
+        sellerId: p.studentName,
         studentName: p.studentName, sales: 0, gross: 0, commission: 0, earnings: 0, pending: 0, paid: 0,
       };
       row.sales += 1;
