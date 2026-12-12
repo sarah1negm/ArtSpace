@@ -43,18 +43,36 @@ import { StudentService } from '../student.service';
       </table>
     </div>
     <p><a routerLink="../invoices">Manage invoices</a></p>
-    <section class="panel">
-      <h2>Payment history</h2>
-      <ul>
-        @for (payment of student.paymentHistory(); track payment.id) {
-          <li>
-            {{ payment.paidOn | date: 'mediumDate' }} · {{ payment.label }} ·
-            {{ payment.amount | currency: 'EGP' : 'code' }}
-          </li>
-        } @empty {
-          <li>No payments yet.</li>
-        }
-      </ul>
+    <section>
+      <h2 id="payment-history-heading">Payment history</h2>
+      @if (student.paymentHistory().length) {
+        <div class="panel scroll" tabindex="0" role="region" aria-labelledby="payment-history-heading">
+          <table aria-labelledby="payment-history-heading">
+            <thead>
+              <tr>
+                <th scope="col">Invoice</th>
+                <th scope="col">Fee</th>
+                <th scope="col">Payment date</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (payment of student.paymentHistory(); track payment.id) {
+                <tr>
+                  <th scope="row">{{ payment.id }}</th>
+                  <td>{{ payment.label }}</td>
+                  <td>{{ payment.paidOn | date: 'mediumDate' }}</td>
+                  <td>{{ payment.amount | currency: 'EGP' : 'EGP ' }}</td>
+                  <td>Paid</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p>No payments yet.</p>
+      }
     </section>
     }
   `,

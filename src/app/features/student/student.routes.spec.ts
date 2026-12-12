@@ -60,7 +60,15 @@ describe('Student portal routes', () => {
   });
 
   it('marks an invoice paid through the page and shows it in fee history', async () => {
-    const harness = await RouterTestingHarness.create('/student/invoices');
+    const harness = await RouterTestingHarness.create('/student/fees');
+    const historyRows = () =>
+      Array.from(harness.routeNativeElement!.querySelectorAll(
+        'table[aria-labelledby="payment-history-heading"] tbody tr',
+      ));
+    expect(historyRows().map((row) => row.querySelector('th')?.textContent?.trim()))
+      .toEqual(['INV-DRAWING']);
+
+    await harness.navigateByUrl('/student/invoices');
     const buttons = Array.from(harness.routeNativeElement?.querySelectorAll('button') ?? []);
     buttons.find((button) => button.textContent?.trim() === 'INV-PRINTMAKING')?.click();
     harness.detectChanges();
@@ -71,9 +79,16 @@ describe('Student portal routes', () => {
     expect(harness.routeNativeElement?.querySelector('section[aria-live] button')).toBeNull();
 
     await harness.navigateByUrl('/student/fees');
-    expect(harness.routeNativeElement?.querySelector('section ul')?.textContent).toContain(
-      'Printmaking',
+    expect(historyRows().length).toBe(2);
+    const payment = historyRows().find(
+      (row) => row.querySelector('th')?.textContent?.trim() === 'INV-PRINTMAKING',
     );
+    const cells = Array.from(payment?.querySelectorAll('td') ?? [], (cell) =>
+      cell.textContent?.trim().replace(/\s+/g, ' '),
+    );
+    expect(cells).toEqual([
+      'Printmaking', jasmine.stringMatching(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/), 'EGP 1,500.00', 'Paid',
+    ]);
   });
 
   it('sends a signed-out visitor to login', async () => {
